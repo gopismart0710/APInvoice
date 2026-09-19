@@ -1,0 +1,36 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { buildInvoiceExcel } from '@/lib/excelExport';
+import { prisma } from '@/lib/prisma';
+
+/**
+ * GET /api/export?invoiceId=...
+ * Q5: Excel output, filename = invoice number.
+ * Q11: only produces Excel when the client's outputMode includes it (EXCEL or BOTH) —
+ * ERP push is handled separately (see /api/push-erp, to be built once a target ERP is picked).
+ */
+export async function GET(req: NextRequest) {
+  const invoiceId = req.nextUrl.searchParams.get('invoiceId');
+  if (!invoiceId) return NextResponse.json({ error: 'invoiceId is required' }, { status: 400 });
+
+  const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { client: true } });
+  if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+
+  if (invoice.client.outputMode === 'ERP') {
+    return NextResponse.json({ error: 'This client is configured for ERP push only, not Excel export' }, { status: 400 });
+  }
+
+  if (invoice.status === 'PENDING_REVIEW') {
+    return NextResponse.json({ error: 'Invoice is pending approval and cannot be exported yet' }, { status: 409 });
+  }
+
+  const { filename, buffer } = await buildInvoiceExcel(invoiceId);
+
+  await prisma.invoice.update({ where: { id: invoiceId }, data: { status: 'EXPORTED' } });
+
+  return new NextResponse(buffer, {
+    headers: {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${filename}"`,
+    },
+  });
+}

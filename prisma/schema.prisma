@@ -1,0 +1,125 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// A retailer using TInvoice. Everything else is scoped to a client.
+model Client {
+  id                String        @id @default(cuid())
+  name              String
+  requiresApproval  Boolean       @default(true)   // Q7: config per client
+  outputMode        OutputMode    @default(EXCEL)   // Q11: excel / erp / both
+  erpType           String?                          // "SAP", "TALLY", "ZOHO", etc.
+  erpConfig         Json?                             // connection details for the ERP push
+  columnMapping     Json?                             // Q9: admin-configurable excel columns; null = standard default
+  createdAt         DateTime      @default(now())
+
+  vendors           Vendor[]
+  items             ItemMaster[]
+  invoices          Invoice[]
+}
+
+enum OutputMode {
+  EXCEL
+  ERP
+  BOTH
+}
+
+// Vendor master — Q12: pulled from ERP or Excel upload, deduped on GSTIN
+model Vendor {
+  id                String        @id @default(cuid())
+  clientId          String
+  client            Client        @relation(fields: [clientId], references: [id])
+  gstin             String                            // dedup key
+  name              String
+  vendorCode        String?                           // internal code, if assigned
+  uniqueAttribute   String?                           // Q6/Q2: the field this vendor uses as a unique serial/part identifier
+  layoutTemplate    Json?                             // learned extraction hints for repeat invoices from this vendor (Q4)
+  createdAt         DateTime      @default(now())
+
+  invoices          Invoice[]
+
+  @@unique([clientId, gstin])
+}
+
+// Item master — Q4/Q6: maps a vendor's manufacturer part no./code to the client's internal code+description
+model ItemMaster {
+  id                String        @id @default(cuid())
+  clientId          String
+  client            Client        @relation(fields: [clientId], references: [id])
+  matchAttribute    String                            // the exact value to match against (manufacturer part no, barcode, etc.)
+  internalCode      String
+  internalDesc      String
+  createdAt         DateTime      @default(now())
+
+  @@unique([clientId, matchAttribute])
+}
+
+model Invoice {
+  id                String          @id @default(cuid())
+  clientId          String
+  client            Client          @relation(fields: [clientId], references: [id])
+  vendorId          String?
+  vendor            Vendor?         @relation(fields: [vendorId], references: [id])
+
+  invoiceNumber     String
+  invoiceDate       String?
+  poNumber          String?
+  vendorGstin       String?
+  buyerGstin        String?
+  buyerGstinMatched Boolean?                            // Q3: cross-check of our own GST number in the invoice
+  taxableAmount     String?
+  cgst              String?
+  sgst              String?
+  igst              String?
+  gstAmount         String?
+  totalAmount       String?
+
+  status            InvoiceStatus   @default(EXTRACTED)
+  approvedBy        String?
+  approvedAt        DateTime?
+
+  sourceFileUrl     String?                              // scanned copy, for approval side-by-side view
+  pageCount         Int             @default(1)
+
+  lineItems         LineItem[]
+
+  createdAt         DateTime        @default(now())
+
+  @@unique([clientId, invoiceNumber])
+}
+
+enum InvoiceStatus {
+  EXTRACTED       // straight from AI, not yet reviewed
+  PENDING_REVIEW  // approval required and not yet actioned
+  APPROVED
+  REJECTED
+  EXPORTED        // excel generated and/or pushed to ERP
+}
+
+model LineItem {
+  id                String    @id @default(cuid())
+  invoiceId         String
+  invoice           Invoice   @relation(fields: [invoiceId], references: [id])
+  pageNumber        Int       @default(1)                // which source page this line came from (multi-page merge)
+
+  vendorItemCode    String?                              // as printed on the invoice
+  matchedInternalCode String?                            // resolved via ItemMaster, if matched
+  description       String?
+  hsn               String?
+  qty               String?
+  rate              String?
+  taxable           String?
+  gstRate           String?
+  cgst              String?
+  sgst              String?
+  igst              String?
+  discount          String?                              // line-level discount, when the invoice states it that way (Q3)
+  total             String?
+
+  matched           Boolean   @default(false)             // whether vendorItemCode resolved against ItemMaster
+}

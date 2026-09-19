@@ -1,0 +1,174 @@
+import { GoogleGenAI } from '@google/genai';
+
+// Separate Gemini key from Kanaku's — set GOOGLE_AI_API_KEY in TInvoice's own .env
+const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_AI_API_KEY || '' });
+
+export interface ExtractedLineItem {
+  vendorItemCode: string;
+  description: string;
+  hsn: string;
+  qty: string;
+  rate: string;
+  taxable: string;
+  discount: string;      // "" if none stated at line level
+  gstRate: string;
+  cgst: string;
+  sgst: string;
+  igst: string;
+  total: string;
+}
+
+export interface ExtractedPage {
+  // Header fields are only trusted from page 1 in a multi-page invoice, but we ask every
+  // page in case a vendor repeats the header on continuation pages — mergeInvoicePages()
+  // reconciles this.
+  invoiceNumber: string;
+  invoiceDate: string;
+  poNumber: string;
+  vendorGstin: string;
+  vendorName: string;
+  buyerGstin: string;
+  invoiceLevelDiscount: string;  // "" if discount is line-item wise instead
+  taxableAmount: string;
+  cgst: string;
+  sgst: string;
+  igst: string;
+  totalAmount: string;
+  lineItems: ExtractedLineItem[];
+}
+
+export interface MergedInvoice extends Omit<ExtractedPage, 'lineItems'> {
+  lineItems: (ExtractedLineItem & { pageNumber: number })[];
+  pageCount: number;
+}
+
+const EXTRACTION_PROMPT = (vendorHint?: string) => `You are an expert Indian AP (Accounts Payable) invoice parser reading ONE PAGE of a possibly multi-page invoice.
+
+${vendorHint ? `Known vendor layout hints (use these to locate fields faster, but still verify against what's actually on the page):\n${vendorHint}\n` : ''}
+
+Return ONLY a JSON object with these fields:
+
+HEADER (leave "" if not present on THIS page — continuation pages often omit the header):
+- invoiceNumber, invoiceDate (DD-MM-YYYY), poNumber
+- vendorGstin (seller's GSTIN), vendorName
+- buyerGstin (recipient's GSTIN — used to cross-check against our own company's GSTIN)
+- invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). Leave "" if discount is only ever shown per line item instead.
+- taxableAmount, cgst, sgst, igst, totalAmount: invoice-level totals if printed on this page (often only on the last page), else "".
+
+LINE ITEMS (every row in the item table on THIS page):
+- lineItems: array of objects:
+  - vendorItemCode: part no./SKU/item code exactly as printed (could be labeled "Part No", "Item Code", "SKU", "Cat No" — capture whatever is used)
+  - description, hsn
+  - qty, rate, taxable (plain numbers)
+  - discount: LINE-LEVEL discount amount for this row, if the invoice computes discount per line rather than for the whole invoice. Leave "" if not applicable.
+  - gstRate: combined effective rate as a whole number ("0","5","12","18","28"). If CGST%+SGST% shown separately, ADD them. If only IGST%, use that. If a single consolidated "GST%" column, use it directly.
+  - cgst, sgst, igst: amounts for this line (0 if not applicable — e.g. igst is 0 for intrastate)
+  - total: line total including GST
+
+Use "" for any text field not found, "0" for any numeric field not found. Extract EVERY row in the table, even if there are 50+ rows — do not summarize or truncate.`;
+
+export async function extractPage(
+  base64Data: string,
+  mimeType: string,
+  vendorHint?: string,
+): Promise<ExtractedPage> {
+  const response = await ai.models.generateContent({
+    model: 'gemini-2.5-flash',
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType, data: base64Data } },
+          { text: EXTRACTION_PROMPT(vendorHint) },
+        ],
+      },
+    ],
+    config: { responseMimeType: 'application/json' },
+  });
+
+  const raw = response.text ?? '';
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) throw new Error('No JSON in Gemini response for page');
+
+  const parsed = JSON.parse(jsonMatch[0]);
+  return {
+    invoiceNumber: parsed.invoiceNumber ?? '',
+    invoiceDate: parsed.invoiceDate ?? '',
+    poNumber: parsed.poNumber ?? '',
+    vendorGstin: parsed.vendorGstin ?? '',
+    vendorName: parsed.vendorName ?? '',
+    buyerGstin: parsed.buyerGstin ?? '',
+    invoiceLevelDiscount: parsed.invoiceLevelDiscount ?? '',
+    taxableAmount: parsed.taxableAmount ?? '',
+    cgst: parsed.cgst ?? '',
+    sgst: parsed.sgst ?? '',
+    igst: parsed.igst ?? '',
+    totalAmount: parsed.totalAmount ?? '',
+    lineItems: (parsed.lineItems ?? []).map((li: Record<string, string>) => ({
+      vendorItemCode: li.vendorItemCode ?? '',
+      description: li.description ?? '',
+      hsn: li.hsn ?? '',
+      qty: li.qty ?? '',
+      rate: li.rate ?? '',
+      taxable: li.taxable ?? '',
+      discount: li.discount ?? '',
+      gstRate: li.gstRate ?? '',
+      cgst: li.cgst ?? '0',
+      sgst: li.sgst ?? '0',
+      igst: li.igst ?? '0',
+      total: li.total ?? '',
+    })),
+  };
+}
+
+/**
+ * Extracts every page of a multi-page invoice (each page pre-rendered to a base64 image
+ * upstream — see pdfToPageImages()) and merges them into one invoice record.
+ * Header fields: first non-empty value found wins (page 1 usually has it; totals often
+ * only appear on the last page). Line items from every page are concatenated in order.
+ */
+export async function extractMultiPageInvoice(
+  pageImages: { base64: string; mimeType: string }[],
+  vendorHint?: string,
+): Promise<MergedInvoice> {
+  const pages = await Promise.all(
+    pageImages.map((p) => extractPage(p.base64, p.mimeType, vendorHint)),
+  );
+
+  const firstNonEmpty = (key: keyof ExtractedPage): string => {
+    for (const p of pages) {
+      const v = p[key];
+      if (typeof v === 'string' && v.trim()) return v;
+    }
+    return '';
+  };
+  // Totals/discount are most reliable from the LAST page (summary usually printed there)
+  const lastNonEmpty = (key: keyof ExtractedPage): string => {
+    for (let i = pages.length - 1; i >= 0; i--) {
+      const v = pages[i][key];
+      if (typeof v === 'string' && v.trim()) return v;
+    }
+    return '';
+  };
+
+  const lineItems = pages.flatMap((p, idx) =>
+    p.lineItems.map((li) => ({ ...li, pageNumber: idx + 1 })),
+  );
+
+  return {
+    invoiceNumber: firstNonEmpty('invoiceNumber'),
+    invoiceDate: firstNonEmpty('invoiceDate'),
+    poNumber: firstNonEmpty('poNumber'),
+    vendorGstin: firstNonEmpty('vendorGstin'),
+    vendorName: firstNonEmpty('vendorName'),
+    buyerGstin: firstNonEmpty('buyerGstin'),
+    invoiceLevelDiscount: lastNonEmpty('invoiceLevelDiscount'),
+    taxableAmount: lastNonEmpty('taxableAmount'),
+    cgst: lastNonEmpty('cgst'),
+    sgst: lastNonEmpty('sgst'),
+    igst: lastNonEmpty('igst'),
+    totalAmount: lastNonEmpty('totalAmount'),
+    lineItems,
+    pageCount: pages.length,
+  };
+}

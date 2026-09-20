@@ -67,8 +67,12 @@ LINE ITEMS (every row in the item table on THIS page):
 
 Use "" for any text field not found, "0" for any numeric field not found. Extract EVERY row in the table, even if there are 50+ rows — do not summarize or truncate.`;
 
-const MODEL = 'gemini-flash-latest';
-const MAX_RETRIES = 3;
+// Using the same model Kanaku already runs in production successfully (proven stable
+// capacity), rather than gemini-flash-latest/3.6-flash which appear to be a newer tier
+// with tighter capacity for new API keys/projects — see also: enable billing on this
+// project's Google Cloud console, which resolves most 503s from new/unbilled keys.
+const MODEL = 'gemini-2.0-flash';
+const MAX_RETRIES = 5;
 
 function isRetryable(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -76,6 +80,18 @@ function isRetryable(err: unknown): boolean {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Gemini sometimes returns numeric fields (qty, rate, cgst, etc.) as native JSON
+ * numbers instead of strings, even though our prompt asks for them as-is. Our Prisma
+ * schema stores every extracted value as String? (so we never lose original formatting
+ * like "1,234.50"), so every field MUST be coerced to a string here, regardless of what
+ * type Gemini hands back — this is what failed before and broke the DB write.
+ */
+function str(v: unknown, fallback = ''): string {
+  if (v === null || v === undefined) return fallback;
+  return String(v);
+}
 
 /**
  * Gemini's flash models occasionally return 503 UNAVAILABLE under load — this is a
@@ -91,7 +107,7 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
     } catch (err) {
       lastErr = err;
       if (!isRetryable(err) || attempt === MAX_RETRIES - 1) throw err;
-      await sleep(1500 * 2 ** attempt); // 1.5s, 3s, 6s
+      await sleep(1500 * 2 ** attempt); // 1.5s, 3s, 6s, 12s, 24s
     }
   }
   throw lastErr;
@@ -122,31 +138,31 @@ export async function extractPage(
 
   const parsed = JSON.parse(jsonMatch[0]);
   return {
-    invoiceNumber: parsed.invoiceNumber ?? '',
-    invoiceDate: parsed.invoiceDate ?? '',
-    poNumber: parsed.poNumber ?? '',
-    vendorGstin: parsed.vendorGstin ?? '',
-    vendorName: parsed.vendorName ?? '',
-    buyerGstin: parsed.buyerGstin ?? '',
-    invoiceLevelDiscount: parsed.invoiceLevelDiscount ?? '',
-    taxableAmount: parsed.taxableAmount ?? '',
-    cgst: parsed.cgst ?? '',
-    sgst: parsed.sgst ?? '',
-    igst: parsed.igst ?? '',
-    totalAmount: parsed.totalAmount ?? '',
-    lineItems: (parsed.lineItems ?? []).map((li: Record<string, string>) => ({
-      vendorItemCode: li.vendorItemCode ?? '',
-      description: li.description ?? '',
-      hsn: li.hsn ?? '',
-      qty: li.qty ?? '',
-      rate: li.rate ?? '',
-      taxable: li.taxable ?? '',
-      discount: li.discount ?? '',
-      gstRate: li.gstRate ?? '',
-      cgst: li.cgst ?? '0',
-      sgst: li.sgst ?? '0',
-      igst: li.igst ?? '0',
-      total: li.total ?? '',
+    invoiceNumber: str(parsed.invoiceNumber),
+    invoiceDate: str(parsed.invoiceDate),
+    poNumber: str(parsed.poNumber),
+    vendorGstin: str(parsed.vendorGstin),
+    vendorName: str(parsed.vendorName),
+    buyerGstin: str(parsed.buyerGstin),
+    invoiceLevelDiscount: str(parsed.invoiceLevelDiscount),
+    taxableAmount: str(parsed.taxableAmount),
+    cgst: str(parsed.cgst),
+    sgst: str(parsed.sgst),
+    igst: str(parsed.igst),
+    totalAmount: str(parsed.totalAmount),
+    lineItems: (parsed.lineItems ?? []).map((li: Record<string, unknown>) => ({
+      vendorItemCode: str(li.vendorItemCode),
+      description: str(li.description),
+      hsn: str(li.hsn),
+      qty: str(li.qty),
+      rate: str(li.rate),
+      taxable: str(li.taxable),
+      discount: str(li.discount),
+      gstRate: str(li.gstRate),
+      cgst: str(li.cgst, '0'),
+      sgst: str(li.sgst, '0'),
+      igst: str(li.igst, '0'),
+      total: str(li.total),
     })),
   };
 }

@@ -13,26 +13,41 @@ import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemM
  * Approval gating (Q7/Q8) happens after this — see /api/approve.
  */
 export async function POST(req: NextRequest) {
-  const { clientId, base64Data, mimeType, ownGstin, fileName } = await req.json();
+  const body = await req.json();
+  const { clientId, ownGstin, fileName } = body;
+  // `files`: multiple images making up ONE multi-page invoice (e.g. 3 separate photos).
+  // Falls back to the older single-file shape (base64Data/mimeType) for backward compat.
+  const files: { base64: string; mimeType: string }[] =
+    body.files ?? (body.base64Data ? [{ base64: body.base64Data, mimeType: body.mimeType }] : []);
 
-  if (!clientId || !base64Data || !mimeType) {
-    return NextResponse.json({ error: 'clientId, base64Data and mimeType are required' }, { status: 400 });
+  if (!clientId || files.length === 0) {
+    return NextResponse.json({ error: 'clientId and at least one file are required' }, { status: 400 });
+  }
+  if (files.some((f) => !f.base64 || !f.mimeType)) {
+    return NextResponse.json({ error: 'Each file needs base64 and mimeType' }, { status: 400 });
+  }
+  const pdfCount = files.filter((f) => f.mimeType === 'application/pdf').length;
+  if (pdfCount > 0 && files.length > 1) {
+    return NextResponse.json(
+      { error: 'A PDF already contains its own pages — upload it alone, not alongside other files' },
+      { status: 400 },
+    );
   }
 
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) return NextResponse.json({ error: 'Unknown clientId' }, { status: 404 });
 
-  const buffer = Buffer.from(base64Data, 'base64');
   const MAX_SIZE = 40 * 1024 * 1024;
-  if (buffer.length > MAX_SIZE) {
-    return NextResponse.json({ error: 'File too large (max 40MB)' }, { status: 413 });
+  const totalSize = files.reduce((sum, f) => sum + Buffer.byteLength(f.base64, 'base64'), 0);
+  if (totalSize > MAX_SIZE) {
+    return NextResponse.json({ error: 'File(s) too large (max 40MB total)' }, { status: 413 });
   }
 
   try {
     const pageImages =
-      mimeType === 'application/pdf'
-        ? await pdfToPageImages(buffer)
-        : singleImagePage(base64Data, mimeType);
+      pdfCount === 1
+        ? await pdfToPageImages(Buffer.from(files[0].base64, 'base64'))
+        : files.flatMap((f) => singleImagePage(f.base64, f.mimeType));
 
     // If we've seen this vendor before via GSTIN, pass its learned layout hints (Q4)
     // — we don't know the vendor's GSTIN until after extraction, so do a cheap first

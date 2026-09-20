@@ -101,16 +101,25 @@ export default function Home() {
   useEffect(() => { loadClients(); }, []);
   useEffect(() => { if (clientId) loadInvoices(clientId); }, [clientId]);
 
-  const handleFile = async (file: File) => {
+  const handleFiles = async (fileList: File[]) => {
     if (!clientId) { setUploadError('No client selected'); return; }
+    if (fileList.length === 0) return;
+    const pdfCount = fileList.filter((f) => f.type === 'application/pdf').length;
+    if (pdfCount > 0 && fileList.length > 1) {
+      setUploadError('A PDF already contains its own pages — select it alone, not alongside other files.');
+      return;
+    }
     setUploading(true);
     setUploadError(null);
     try {
-      const base64Data = await fileToBase64(file);
+      const files = await Promise.all(
+        fileList.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
+      );
+      const fileName = fileList.map((f) => f.name).join(', ');
       const res = await fetch('/api/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientId, base64Data, mimeType: file.type, fileName: file.name }),
+        body: JSON.stringify({ clientId, files, fileName }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail ? `${data.error}: ${data.detail}` : (data.error ?? 'Extraction failed'));
@@ -167,22 +176,25 @@ export default function Home() {
             onDrop={(e) => {
               e.preventDefault();
               setDragging(false);
-              const file = e.dataTransfer.files?.[0];
-              if (file) handleFile(file);
+              const files = Array.from(e.dataTransfer.files ?? []);
+              if (files.length) handleFiles(files);
             }}
           >
             <input
               ref={fileInputRef}
               type="file"
+              multiple
               accept="image/*,application/pdf"
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
+              onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) handleFiles(files); e.target.value = ''; }}
             />
             {uploading ? (
               <div><span className="spinner" style={{ borderTopColor: 'var(--amber)', borderColor: 'rgba(217,119,6,0.25)' }} /> &nbsp;Extracting invoice — this can take up to 30 seconds…</div>
             ) : (
               <>
                 <div style={{ fontSize: 15, fontWeight: 600 }}>Drop an invoice here, or click to browse</div>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>PDF (multi-page supported) or image — JPG, PNG</div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
+                  A multi-page PDF, or select/drop several photos (one per page) for the same invoice
+                </div>
               </>
             )}
           </div>

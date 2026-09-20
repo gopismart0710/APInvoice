@@ -67,13 +67,43 @@ LINE ITEMS (every row in the item table on THIS page):
 
 Use "" for any text field not found, "0" for any numeric field not found. Extract EVERY row in the table, even if there are 50+ rows — do not summarize or truncate.`;
 
+const MODEL = 'gemini-flash-latest';
+const MAX_RETRIES = 3;
+
+function isRetryable(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Gemini's flash models occasionally return 503 UNAVAILABLE under load — this is a
+ * transient capacity issue on Google's side, not an error in our request. Retrying
+ * with backoff resolves it in practice almost every time within 1-2 attempts, so a
+ * retailer's staff never sees a raw 503 for what is, from their side, a normal upload.
+ */
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryable(err) || attempt === MAX_RETRIES - 1) throw err;
+      await sleep(1500 * 2 ** attempt); // 1.5s, 3s, 6s
+    }
+  }
+  throw lastErr;
+}
+
 export async function extractPage(
   base64Data: string,
   mimeType: string,
   vendorHint?: string,
 ): Promise<ExtractedPage> {
-  const response = await ai.models.generateContent({
-    model: 'gemini-flash-latest',
+  const response = await withRetry(() => ai.models.generateContent({
+    model: MODEL,
     contents: [
       {
         role: 'user',
@@ -84,7 +114,7 @@ export async function extractPage(
       },
     ],
     config: { responseMimeType: 'application/json' },
-  });
+  }));
 
   const raw = response.text ?? '';
   const jsonMatch = raw.match(/\{[\s\S]*\}/);

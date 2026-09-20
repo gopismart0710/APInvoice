@@ -67,11 +67,13 @@ LINE ITEMS (every row in the item table on THIS page):
 
 Use "" for any text field not found, "0" for any numeric field not found. Extract EVERY row in the table, even if there are 50+ rows — do not summarize or truncate.`;
 
-// Using the same model Kanaku already runs in production successfully (proven stable
-// capacity), rather than gemini-flash-latest/3.6-flash which appear to be a newer tier
-// with tighter capacity for new API keys/projects — see also: enable billing on this
-// project's Google Cloud console, which resolves most 503s from new/unbilled keys.
-const MODEL = 'gemini-2.0-flash';
+// gemini-2.0-flash was retired by Google (404 as of Sep 2026) — gemini-3.6-flash is
+// their stated replacement, so we no longer have a choice of model here. The 503s we
+// saw on this model earlier were most likely a capacity-tier issue tied to this GCP
+// project not having billing enabled yet (new/unbilled API keys get a much smaller
+// capacity allocation) — confirm billing is ON for this project's Google Cloud console.
+// The retry-with-backoff below absorbs any transient 503s that still occur.
+const MODEL = 'gemini-3.6-flash';
 const MAX_RETRIES = 5;
 
 function isRetryable(err: unknown): boolean {

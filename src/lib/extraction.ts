@@ -61,9 +61,8 @@ LINE ITEMS (every row in the item table on THIS page):
   - description, hsn
   - qty, rate, taxable (plain numbers)
   - discount: LINE-LEVEL discount amount for this row, if the invoice computes discount per line rather than for the whole invoice. Leave "" if not applicable.
-  - gstRate: combined effective rate as a whole number ("0","5","12","18","28"). If CGST%+SGST% shown separately, ADD them. If only IGST%, use that. If a single consolidated "GST%" column, use it directly.
-  - cgst, sgst, igst: amounts for this line (0 if not applicable — e.g. igst is 0 for intrastate)
-  - total: line total including GST
+  - gstRate, cgst, sgst, igst: ONLY fill these in if THIS invoice actually PRINTS a GST breakdown against each individual line/row (a per-row "GST%", "CGST", "SGST" or "IGST" column in the item table itself). Many Indian invoices only show GST once, as a summary block or HSN-wise table elsewhere on the invoice (page totals, "CGST @9%: ...", an HSN-wise tax summary) — that is an INVOICE-LEVEL total, not a per-line figure. In that case, do NOT calculate, split, or back-infer a per-line GST amount from it — leave gstRate, cgst, sgst, igst as "0" for every line on this page, consistently. Never invent a per-line split that the invoice itself does not print — the invoice-level cgst/sgst/igst/taxableAmount fields (below) are what carry the authoritative GST figures in that case.
+  - total: the row's own printed total column (e.g. "Total Rs.P", "Amount") exactly as printed — do not add GST to it unless the invoice's own printed line total already includes GST.
 
 Use "" for any text field not found, "0" for any numeric field not found. Extract EVERY row in the table, even if there are 50+ rows — do not summarize or truncate.`;
 

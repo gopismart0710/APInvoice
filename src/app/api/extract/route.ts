@@ -63,50 +63,65 @@ export async function POST(req: NextRequest) {
       merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode })),
     );
 
+    const invoiceNumber = merged.invoiceNumber || `UNREAD-INVOICE-NO-${Date.now()}`;
+
+    // Guard: don't let a re-upload silently clobber an invoice that's already been
+    // exported (to ERP/Excel) — that data may already be in the client's books.
+    const existing = await prisma.invoice.findUnique({
+      where: { clientId_invoiceNumber: { clientId, invoiceNumber } },
+    });
+    if (existing?.status === 'EXPORTED') {
+      return NextResponse.json(
+        { error: `Invoice ${invoiceNumber} was already exported and can't be re-processed. Reject/reset it first if this was a mistake.` },
+        { status: 409 },
+      );
+    }
+
+    const sharedFields = {
+      vendorId: vendor?.id,
+      sourceFileName: fileName || null,
+      invoiceDate: merged.invoiceDate,
+      poNumber: merged.poNumber,
+      vendorGstin: merged.vendorGstin,
+      buyerGstin: merged.buyerGstin,
+      buyerGstinMatched: gstinMatch,
+      taxableAmount: merged.taxableAmount,
+      cgst: merged.cgst,
+      sgst: merged.sgst,
+      igst: merged.igst,
+      gstAmount: [merged.cgst, merged.sgst, merged.igst]
+        .map((v) => parseFloat(v || '0') || 0)
+        .reduce((a, b) => a + b, 0)
+        .toFixed(2),
+      totalAmount: merged.totalAmount,
+      pageCount: merged.pageCount,
+      status: client.requiresApproval ? ('PENDING_REVIEW' as const) : ('APPROVED' as const),
+    };
+    const lineItemRows = merged.lineItems.map((li, idx) => ({
+      pageNumber: li.pageNumber,
+      vendorItemCode: li.vendorItemCode,
+      matchedInternalCode: matchedLineItems[idx]?.internalCode,
+      matched: matchedLineItems[idx]?.matched ?? false,
+      description: li.description,
+      hsn: li.hsn,
+      qty: li.qty,
+      rate: li.rate,
+      taxable: li.taxable,
+      discount: li.discount,
+      gstRate: li.gstRate,
+      cgst: li.cgst,
+      sgst: li.sgst,
+      igst: li.igst,
+      total: li.total,
+    }));
+
+    // A re-upload of the same invoice number (e.g. pages uploaded one at a time by
+    // mistake, or a corrected re-scan) fully REPLACES the header and line items —
+    // never silently keeps stale data from an earlier partial upload.
     const invoice = await prisma.invoice.upsert({
-      where: { clientId_invoiceNumber: { clientId, invoiceNumber: merged.invoiceNumber || `UNREAD-INVOICE-NO-${Date.now()}` } },
-      update: { sourceFileName: fileName || undefined },
-      create: {
-        clientId,
-        vendorId: vendor?.id,
-        invoiceNumber: merged.invoiceNumber || `UNREAD-INVOICE-NO-${Date.now()}`,
-        sourceFileName: fileName || null,
-        invoiceDate: merged.invoiceDate,
-        poNumber: merged.poNumber,
-        vendorGstin: merged.vendorGstin,
-        buyerGstin: merged.buyerGstin,
-        buyerGstinMatched: gstinMatch,
-        taxableAmount: merged.taxableAmount,
-        cgst: merged.cgst,
-        sgst: merged.sgst,
-        igst: merged.igst,
-        gstAmount: [merged.cgst, merged.sgst, merged.igst]
-          .map((v) => parseFloat(v || '0') || 0)
-          .reduce((a, b) => a + b, 0)
-          .toFixed(2),
-        totalAmount: merged.totalAmount,
-        pageCount: merged.pageCount,
-        status: client.requiresApproval ? 'PENDING_REVIEW' : 'APPROVED',
-        lineItems: {
-          create: merged.lineItems.map((li, idx) => ({
-            pageNumber: li.pageNumber,
-            vendorItemCode: li.vendorItemCode,
-            matchedInternalCode: matchedLineItems[idx]?.internalCode,
-            matched: matchedLineItems[idx]?.matched ?? false,
-            description: li.description,
-            hsn: li.hsn,
-            qty: li.qty,
-            rate: li.rate,
-            taxable: li.taxable,
-            discount: li.discount,
-            gstRate: li.gstRate,
-            cgst: li.cgst,
-            sgst: li.sgst,
-            igst: li.igst,
-            total: li.total,
-          })),
-        },
-      },
+      where: { clientId_invoiceNumber: { clientId, invoiceNumber } },
+      update: { ...sharedFields, lineItems: { deleteMany: {}, create: lineItemRows } },
+      create: { clientId, invoiceNumber, ...sharedFields, lineItems: { create: lineItemRows } },
       include: { lineItems: true },
     });
 

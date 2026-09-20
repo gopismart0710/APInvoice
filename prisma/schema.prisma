@@ -85,6 +85,7 @@ model Invoice {
   approvedAt        DateTime?
 
   sourceFileUrl     String?                              // scanned copy, for approval side-by-side view
+  sourceFileName    String?                              // original filename as uploaded, so staff can cross-check the right file was picked
   pageCount         Int             @default(1)
 
   lineItems         LineItem[]

@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 
 // Separate Gemini key from Kanaku's — set GOOGLE_AI_API_KEY in TInvoice's own .env
 const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_AI_API_KEY || '' });
@@ -67,6 +67,50 @@ LINE ITEMS (every row in the item table on THIS page):
 
 Use "" for any text field not found, "0" for any numeric field not found. Extract EVERY row in the table, even if there are 50+ rows — do not summarize or truncate.`;
 
+// Forcing structured output via responseSchema (rather than just asking nicely in the
+// prompt) is what actually guarantees field names and types stay stable across model
+// versions/upgrades — this is what broke silently when we moved to gemini-3.6-flash:
+// the model returned valid JSON, just with different header handling than the prompt
+// alone produced. Every field is typed STRING here so numbers can never sneak back in.
+const LINE_ITEM_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    vendorItemCode: { type: Type.STRING },
+    description: { type: Type.STRING },
+    hsn: { type: Type.STRING },
+    qty: { type: Type.STRING },
+    rate: { type: Type.STRING },
+    taxable: { type: Type.STRING },
+    discount: { type: Type.STRING },
+    gstRate: { type: Type.STRING },
+    cgst: { type: Type.STRING },
+    sgst: { type: Type.STRING },
+    igst: { type: Type.STRING },
+    total: { type: Type.STRING },
+  },
+  required: ['vendorItemCode', 'description', 'qty', 'rate', 'taxable', 'total'],
+};
+
+const RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    invoiceNumber: { type: Type.STRING },
+    invoiceDate: { type: Type.STRING },
+    poNumber: { type: Type.STRING },
+    vendorGstin: { type: Type.STRING },
+    vendorName: { type: Type.STRING },
+    buyerGstin: { type: Type.STRING },
+    invoiceLevelDiscount: { type: Type.STRING },
+    taxableAmount: { type: Type.STRING },
+    cgst: { type: Type.STRING },
+    sgst: { type: Type.STRING },
+    igst: { type: Type.STRING },
+    totalAmount: { type: Type.STRING },
+    lineItems: { type: Type.ARRAY, items: LINE_ITEM_SCHEMA },
+  },
+  required: ['invoiceNumber', 'lineItems'],
+};
+
 // gemini-2.0-flash was retired by Google (404 as of Sep 2026) — gemini-3.6-flash is
 // their stated replacement, so we no longer have a choice of model here. The 503s we
 // saw on this model earlier were most likely a capacity-tier issue tied to this GCP
@@ -131,7 +175,7 @@ export async function extractPage(
         ],
       },
     ],
-    config: { responseMimeType: 'application/json' },
+    config: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
   }));
 
   const raw = response.text ?? '';

@@ -36,6 +36,7 @@ interface Invoice {
   status: string;
   approvedBy: string | null;
   pageCount: number;
+  sourceFileName: string | null;
   createdAt: string;
   vendor: { name: string } | null;
   lineItems: LineItem[];
@@ -109,7 +110,7 @@ export default function Home() {
       const res = await fetch('/api/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientId, base64Data, mimeType: file.type }),
+        body: JSON.stringify({ clientId, base64Data, mimeType: file.type, fileName: file.name }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail ? `${data.error}: ${data.detail}` : (data.error ?? 'Extraction failed'));
@@ -206,7 +207,12 @@ export default function Home() {
               <tbody>
                 {invoices.map((inv) => (
                   <tr key={inv.id} className="clickable" onClick={() => setSelected(inv)}>
-                    <td>{inv.invoiceNumber}</td>
+                    <td>
+                      {inv.invoiceNumber}
+                      {inv.sourceFileName && (
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{inv.sourceFileName}</div>
+                      )}
+                    </td>
                     <td>{inv.vendor?.name ?? '—'}</td>
                     <td>{inv.invoiceDate ?? '—'}</td>
                     <td>₹{inv.totalAmount ?? '—'}</td>
@@ -235,6 +241,11 @@ export default function Home() {
                 <h2 style={{ margin: 0 }}>Invoice {selected.invoiceNumber}</h2>
                 <span className={`badge ${STATUS_CLASS[selected.status]}`}>{STATUS_LABEL[selected.status]}</span>
                 {selected.pageCount > 1 && <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--text-muted)' }}>{selected.pageCount} pages</span>}
+                {selected.sourceFileName && (
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                    Uploaded file: <strong>{selected.sourceFileName}</strong>
+                  </div>
+                )}
               </div>
               <button className="btn btn-outline btn-sm" onClick={() => setSelected(null)}>Close</button>
             </div>
@@ -251,7 +262,10 @@ export default function Home() {
               <div><div className="field-label">IGST</div><div className="field-value">₹{selected.igst ?? '0'}</div></div>
             </div>
 
-            <h3 style={{ marginBottom: 8, fontSize: 15 }}>Line Items ({selected.lineItems.length})</h3>
+            <h3 style={{ marginBottom: 4, fontSize: 15 }}>Line Items ({selected.lineItems.length})</h3>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
+              &quot;Internal Code&quot; is your own item code, matched from the vendor&apos;s part number via the item master. Everything shows &quot;unmatched&quot; until an item master is uploaded for this client.
+            </div>
             <div style={{ overflowX: 'auto' }}>
               <table>
                 <thead>

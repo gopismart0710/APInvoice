@@ -13,7 +13,7 @@ import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemM
  * Approval gating (Q7/Q8) happens after this — see /api/approve.
  */
 export async function POST(req: NextRequest) {
-  const { clientId, base64Data, mimeType, ownGstin } = await req.json();
+  const { clientId, base64Data, mimeType, ownGstin, fileName } = await req.json();
 
   if (!clientId || !base64Data || !mimeType) {
     return NextResponse.json({ error: 'clientId, base64Data and mimeType are required' }, { status: 400 });
@@ -49,12 +49,13 @@ export async function POST(req: NextRequest) {
     );
 
     const invoice = await prisma.invoice.upsert({
-      where: { clientId_invoiceNumber: { clientId, invoiceNumber: merged.invoiceNumber || `DOC-${Date.now()}` } },
-      update: {},
+      where: { clientId_invoiceNumber: { clientId, invoiceNumber: merged.invoiceNumber || `UNREAD-INVOICE-NO-${Date.now()}` } },
+      update: { sourceFileName: fileName || undefined },
       create: {
         clientId,
         vendorId: vendor?.id,
-        invoiceNumber: merged.invoiceNumber || `DOC-${Date.now()}`,
+        invoiceNumber: merged.invoiceNumber || `UNREAD-INVOICE-NO-${Date.now()}`,
+        sourceFileName: fileName || null,
         invoiceDate: merged.invoiceDate,
         poNumber: merged.poNumber,
         vendorGstin: merged.vendorGstin,

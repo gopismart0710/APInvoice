@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { buildInvoiceExcel } from '@/lib/excelExport';
 import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
 
 /**
  * GET /api/export?invoiceId=...
@@ -9,11 +10,17 @@ import { prisma } from '@/lib/prisma';
  * ERP push is handled separately (see /api/push-erp, to be built once a target ERP is picked).
  */
 export async function GET(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+
   const invoiceId = req.nextUrl.searchParams.get('invoiceId');
   if (!invoiceId) return NextResponse.json({ error: 'invoiceId is required' }, { status: 400 });
 
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { client: true } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+  if (session.role === 'CLIENT_STAFF' && invoice.clientId !== session.clientId) {
+    return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
+  }
 
   if (invoice.client.outputMode === 'ERP') {
     return NextResponse.json({ error: 'This client is configured for ERP push only, not Excel export' }, { status: 400 });

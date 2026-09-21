@@ -47,6 +47,14 @@ interface ClientRow {
   name: string;
 }
 
+interface SessionUser {
+  name: string;
+  email: string;
+  role: 'SUPER_ADMIN' | 'CLIENT_STAFF';
+  clientId: string | null;
+  clientName: string | null;
+}
+
 const STATUS_LABEL: Record<string, string> = {
   EXTRACTED: 'Extracted',
   PENDING_REVIEW: 'Pending Review',
@@ -75,6 +83,7 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 export default function Home() {
+  const [user, setUser] = useState<SessionUser | null>(null);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [clientId, setClientId] = useState<string>('');
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -83,6 +92,17 @@ export default function Home() {
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const loadSession = async () => {
+    const res = await fetch('/api/auth/me');
+    if (!res.ok) return;
+    const data = await res.json();
+    setUser(data.user);
+    // CLIENT_STAFF is locked to their own client — no dropdown, no other client visible.
+    if (data.user?.role === 'CLIENT_STAFF' && data.user.clientId) {
+      setClientId(data.user.clientId);
+    }
+  };
 
   const loadClients = async () => {
     const res = await fetch('/api/clients');
@@ -98,8 +118,22 @@ export default function Home() {
     setInvoices(data.invoices ?? []);
   };
 
-  useEffect(() => { loadClients(); }, []);
+  useEffect(() => { loadSession(); }, []);
+  // Only SUPER_ADMIN sees/uses the client picker — CLIENT_STAFF's clientId comes from their session.
+  useEffect(() => { if (user?.role === 'SUPER_ADMIN') loadClients(); }, [user]);
   useEffect(() => { if (clientId) loadInvoices(clientId); }, [clientId]);
+
+  const deleteInvoice = async (invoiceId: string) => {
+    if (!window.confirm('Delete this invoice permanently? This cannot be undone.')) return;
+    const res = await fetch(`/api/invoices/${invoiceId}`, { method: 'DELETE' });
+    if (res.ok) {
+      setSelected(null);
+      await loadInvoices(clientId);
+    } else {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error ?? 'Delete failed');
+    }
+  };
 
   const handleFiles = async (fileList: File[]) => {
     if (!clientId) { setUploadError('No client selected'); return; }
@@ -133,7 +167,7 @@ export default function Home() {
   };
 
   const approve = async (invoiceId: string, approve: boolean) => {
-    const approvedBy = window.prompt('Your name (for the approval record):', 'Gobinath');
+    const approvedBy = window.prompt('Your name (for the approval record):', user?.name ?? '');
     if (!approvedBy) return;
     const res = await fetch('/api/approve', {
       method: 'POST',
@@ -149,15 +183,36 @@ export default function Home() {
     }
   };
 
-  const exportExcel = (invoiceId: string) => {
-    window.open(`/api/export?invoiceId=${invoiceId}`, '_blank');
+  const exportExcel = async (invoiceId: string) => {
+    const res = await fetch(`/api/export?invoiceId=${invoiceId}`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error ?? 'Export failed');
+      return;
+    }
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const filenameMatch = disposition.match(/filename="?([^"]+)"?/);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filenameMatch?.[1] ?? 'invoice.xlsx';
+    a.click();
+    URL.revokeObjectURL(url);
+    // Export marks the invoice EXPORTED server-side — refresh so the Delete option appears.
+    await loadInvoices(clientId);
+    setSelected((prev) => (prev && prev.id === invoiceId ? { ...prev, status: 'EXPORTED' } : prev));
   };
 
   return (
     <>
-      <Header clientName={clients.find((c) => c.id === clientId)?.name} />
+      <Header
+        clientName={user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.name : user?.clientName ?? undefined}
+        userName={user?.name}
+        isAdmin={user?.role === 'SUPER_ADMIN'}
+      />
       <div className="container">
-        {clients.length > 1 && (
+        {user?.role === 'SUPER_ADMIN' && clients.length > 1 && (
           <div style={{ marginBottom: 16 }}>
             <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="btn-outline btn">
               {clients.map((c) => (
@@ -229,12 +284,17 @@ export default function Home() {
                     <td>{inv.invoiceDate ?? '—'}</td>
                     <td>₹{inv.totalAmount ?? '—'}</td>
                     <td><span className={`badge ${STATUS_CLASS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span></td>
-                    <td>
-                      {inv.status === 'APPROVED' || inv.status === 'EXPORTED' ? (
+                    <td style={{ display: 'flex', gap: 6 }}>
+                      {(inv.status === 'APPROVED' || inv.status === 'EXPORTED') && (
                         <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); exportExcel(inv.id); }}>
                           Download Excel
                         </button>
-                      ) : null}
+                      )}
+                      {inv.status === 'EXPORTED' && (
+                        <button className="btn btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); deleteInvoice(inv.id); }}>
+                          Delete
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -312,6 +372,9 @@ export default function Home() {
               )}
               {(selected.status === 'APPROVED' || selected.status === 'EXPORTED') && (
                 <button className="btn btn-primary" onClick={() => exportExcel(selected.id)}>Download Excel</button>
+              )}
+              {selected.status === 'EXPORTED' && (
+                <button className="btn btn-danger" onClick={() => deleteInvoice(selected.id)}>Delete</button>
               )}
             </div>
           </div>

@@ -12,7 +12,7 @@ datasource db {
 model Client {
   id                String        @id @default(cuid())
   name              String
-  requiresApproval  Boolean       @default(true)   // Q7: config per client
+  requiresApproval  Boolean       @default(true)   // Q7: config per client — editable from /admin
   outputMode        OutputMode    @default(EXCEL)   // Q11: excel / erp / both
   erpType           String?                          // "SAP", "TALLY", "ZOHO", etc.
   erpConfig         Json?                             // connection details for the ERP push
@@ -22,6 +22,25 @@ model Client {
   vendors           Vendor[]
   items             ItemMaster[]
   invoices          Invoice[]
+  users             User[]
+}
+
+// Trustline-side super admin (manages all clients/config) or a retailer's own staff
+// (scoped to exactly one client — this is the "retailer own staff" reviewer from Q8).
+model User {
+  id                String        @id @default(cuid())
+  email             String        @unique
+  passwordHash      String
+  name              String
+  role              UserRole      @default(CLIENT_STAFF)
+  clientId          String?                           // required for CLIENT_STAFF, null for SUPER_ADMIN
+  client            Client?       @relation(fields: [clientId], references: [id])
+  createdAt         DateTime      @default(now())
+}
+
+enum UserRole {
+  SUPER_ADMIN   // Trustline — manages all clients, item masters, approval config
+  CLIENT_STAFF  // the retailer's own staff — review/approve/export only, scoped to their client
 }
 
 enum OutputMode {

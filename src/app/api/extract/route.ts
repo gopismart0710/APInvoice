@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { extractMultiPageInvoice } from '@/lib/extraction';
 import { pdfToPageImages, singleImagePage } from '@/lib/pdf';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
+import { getSession } from '@/lib/auth';
 
 /**
  * POST /api/extract
@@ -13,8 +14,14 @@ import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemM
  * Approval gating (Q7/Q8) happens after this — see /api/approve.
  */
 export async function POST(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+
   const body = await req.json();
-  const { clientId, ownGstin, fileName } = body;
+  // CLIENT_STAFF can only ever upload against their own client, regardless of what the
+  // request body claims.
+  const clientId = session.role === 'CLIENT_STAFF' ? session.clientId : body.clientId;
+  const { ownGstin, fileName } = body;
   // `files`: multiple images making up ONE multi-page invoice (e.g. 3 separate photos).
   // Falls back to the older single-file shape (base64Data/mimeType) for backward compat.
   const files: { base64: string; mimeType: string }[] =

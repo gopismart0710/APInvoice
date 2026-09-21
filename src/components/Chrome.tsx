@@ -1,6 +1,22 @@
 'use client';
 
-export function Header({ clientName }: { clientName?: string }) {
+import { useRouter } from 'next/navigation';
+
+interface HeaderProps {
+  clientName?: string;
+  userName?: string;
+  isAdmin?: boolean;
+}
+
+export function Header({ clientName, userName, isAdmin }: HeaderProps) {
+  const router = useRouter();
+
+  const logout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.push('/login');
+    router.refresh();
+  };
+
   return (
     <header className="app-header">
       <div>
@@ -10,7 +26,20 @@ export function Header({ clientName }: { clientName?: string }) {
         </div>
         <div className="logo-tagline">AP Invoice Extraction</div>
       </div>
-      {clientName && <div className="client-badge">{clientName}</div>}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        {clientName && <div className="client-badge">{clientName}</div>}
+        {isAdmin && (
+          <a href="/admin" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
+            Admin
+          </a>
+        )}
+        {userName && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{userName}</span>
+            <button className="btn btn-outline btn-sm" onClick={logout}>Log out</button>
+          </div>
+        )}
+      </div>
     </header>
   );
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
 
 /**
  * POST /api/approve
@@ -10,10 +11,19 @@ import { prisma } from '@/lib/prisma';
  * kept minimal here (line-item field overwrite by id) since the review UI isn't built yet.
  */
 export async function POST(req: NextRequest) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+
   const { invoiceId, approve, approvedBy, corrections } = await req.json();
 
   if (!invoiceId || typeof approve !== 'boolean' || !approvedBy) {
     return NextResponse.json({ error: 'invoiceId, approve, and approvedBy are required' }, { status: 400 });
+  }
+
+  const target = await prisma.invoice.findUnique({ where: { id: invoiceId } });
+  if (!target) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+  if (session.role === 'CLIENT_STAFF' && target.clientId !== session.clientId) {
+    return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
 
   if (Array.isArray(corrections)) {

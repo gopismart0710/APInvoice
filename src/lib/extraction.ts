@@ -9,6 +9,7 @@ export interface ExtractedLineItem {
   hsn: string;
   qty: string;
   rate: string;
+  mrp: string;            // printed MRP, if this invoice shows one per line, else ""
   taxable: string;
   discount: string;      // "" if none stated at line level
   gstRate: string;
@@ -60,6 +61,7 @@ LINE ITEMS (every row in the item table on THIS page):
   - vendorItemCode: part no./SKU/item code exactly as printed (could be labeled "Part No", "Item Code", "SKU", "Cat No" — capture whatever is used)
   - description, hsn
   - qty, rate, taxable (plain numbers)
+  - mrp: the printed MRP (Maximum Retail Price) column for this row, if the invoice has one (often labeled "MRP", "M.R.P.", "MRP/Unit"). Leave "" if this invoice has no MRP column.
   - discount: LINE-LEVEL discount amount for this row, if the invoice computes discount per line rather than for the whole invoice. Leave "" if not applicable.
   - gstRate, cgst, sgst, igst: ONLY fill these in if THIS invoice actually PRINTS a GST breakdown against each individual line/row (a per-row "GST%", "CGST", "SGST" or "IGST" column in the item table itself). Many Indian invoices only show GST once, as a summary block or HSN-wise table elsewhere on the invoice (page totals, "CGST @9%: ...", an HSN-wise tax summary) — that is an INVOICE-LEVEL total, not a per-line figure. In that case, do NOT calculate, split, or back-infer a per-line GST amount from it — leave gstRate, cgst, sgst, igst as "0" for every line on this page, consistently. Never invent a per-line split that the invoice itself does not print — the invoice-level cgst/sgst/igst/taxableAmount fields (below) are what carry the authoritative GST figures in that case.
   - total: the row's own printed total column (e.g. "Total Rs.P", "Amount") exactly as printed — do not add GST to it unless the invoice's own printed line total already includes GST.
@@ -79,6 +81,7 @@ const LINE_ITEM_SCHEMA = {
     hsn: { type: Type.STRING },
     qty: { type: Type.STRING },
     rate: { type: Type.STRING },
+    mrp: { type: Type.STRING },
     taxable: { type: Type.STRING },
     discount: { type: Type.STRING },
     gstRate: { type: Type.STRING },
@@ -201,6 +204,7 @@ export async function extractPage(
       hsn: str(li.hsn),
       qty: str(li.qty),
       rate: str(li.rate),
+      mrp: str(li.mrp),
       taxable: str(li.taxable),
       discount: str(li.discount),
       gstRate: str(li.gstRate),

@@ -12,6 +12,7 @@ interface LineItem {
   hsn: string;
   qty: string;
   rate: string;
+  mrp: string;
   discount: string;
   taxable: string;
   gstRate: string;
@@ -348,7 +349,7 @@ export default function Home() {
                 <thead>
                   <tr>
                     <th>Item Code</th><th>Internal Code</th><th>Description</th><th>HSN</th>
-                    <th>Qty</th><th>Rate</th><th>GST%</th><th>Total</th>
+                    <th>Qty</th><th>Rate</th><th>MRP</th><th>GST%</th><th>Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -360,6 +361,7 @@ export default function Home() {
                       <td>{li.hsn}</td>
                       <td>{li.qty}</td>
                       <td>{li.rate}</td>
+                      <td>{li.mrp}</td>
                       <td>{li.gstRate}%</td>
                       <td>₹{li.total}</td>
                     </tr>

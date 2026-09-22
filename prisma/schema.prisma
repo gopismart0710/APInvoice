@@ -97,6 +97,7 @@ model Invoice {
   sgst              String?
   igst              String?
   gstAmount         String?
+  invoiceLevelDiscount String?                           // whole-invoice discount, when printed as a single line rather than per-item
   totalAmount       String?
 
   status            InvoiceStatus   @default(EXTRACTED)
@@ -134,6 +135,7 @@ model LineItem {
   hsn               String?
   qty               String?
   rate              String?
+  mrp               String?                              // printed MRP, when the invoice shows one per line
   taxable           String?
   gstRate           String?
   cgst              String?

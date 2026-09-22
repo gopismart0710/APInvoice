@@ -14,6 +14,7 @@ const STANDARD_COLUMNS: { header: string; key: string; width?: number }[] = [
   { header: 'HSN', key: 'hsn', width: 10 },
   { header: 'Qty', key: 'qty', width: 8 },
   { header: 'Rate', key: 'rate', width: 10 },
+  { header: 'MRP', key: 'mrp', width: 10 },
   { header: 'Discount', key: 'discount', width: 10 },
   { header: 'Taxable', key: 'taxable', width: 12 },
   { header: 'GST %', key: 'gstRate', width: 8 },
@@ -21,6 +22,17 @@ const STANDARD_COLUMNS: { header: string; key: string; width?: number }[] = [
   { header: 'SGST', key: 'sgst', width: 10 },
   { header: 'IGST', key: 'igst', width: 10 },
   { header: 'Line Total', key: 'total', width: 12 },
+  // Invoice-level figures — repeated on every row (same pattern as Invoice No, Vendor
+  // Name, etc.), but clearly labeled "Invoice ..." so they are never mistaken for a
+  // per-line amount. These carry the authoritative GST/total for the invoice as a whole,
+  // since most vendor invoices only print GST once, as an invoice/HSN-level summary —
+  // NOT split per line — so the per-line CGST/SGST/IGST columns above are often "0".
+  { header: 'Invoice Taxable Amount', key: 'invoiceTaxableAmount', width: 16 },
+  { header: 'Invoice CGST', key: 'invoiceCgst', width: 14 },
+  { header: 'Invoice SGST', key: 'invoiceSgst', width: 14 },
+  { header: 'Invoice IGST', key: 'invoiceIgst', width: 14 },
+  { header: 'Invoice Discount', key: 'invoiceDiscount', width: 14 },
+  { header: 'Invoice Total Amount', key: 'invoiceTotalAmount', width: 16 },
 ];
 
 /**
@@ -55,6 +67,7 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
       hsn: li.hsn,
       qty: li.qty,
       rate: li.rate,
+      mrp: li.mrp,
       discount: li.discount,
       taxable: li.taxable,
       gstRate: li.gstRate,
@@ -62,6 +75,12 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
       sgst: li.sgst,
       igst: li.igst,
       total: li.total,
+      invoiceTaxableAmount: invoice.taxableAmount,
+      invoiceCgst: invoice.cgst,
+      invoiceSgst: invoice.sgst,
+      invoiceIgst: invoice.igst,
+      invoiceDiscount: invoice.invoiceLevelDiscount,
+      invoiceTotalAmount: invoice.totalAmount,
     });
   }
 

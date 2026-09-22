@@ -96,6 +96,7 @@ export async function POST(req: NextRequest) {
       cgst: merged.cgst,
       sgst: merged.sgst,
       igst: merged.igst,
+      invoiceLevelDiscount: merged.invoiceLevelDiscount,
       gstAmount: [merged.cgst, merged.sgst, merged.igst]
         .map((v) => parseFloat(v || '0') || 0)
         .reduce((a, b) => a + b, 0)
@@ -113,6 +114,7 @@ export async function POST(req: NextRequest) {
       hsn: li.hsn,
       qty: li.qty,
       rate: li.rate,
+      mrp: li.mrp,
       taxable: li.taxable,
       discount: li.discount,
       gstRate: li.gstRate,

@@ -151,14 +151,33 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
   // after the line items, the same way it's laid out on the paper invoice itself —
   // Taxable Amount + CGST + SGST + IGST − Discount = Grand Total (matches the invoice's
   // own printed total, and the dashboard's total).
+  //
+  // Taxable Amount and Grand Total are computed from the line items and discount rather
+  // than trusted from Gemini's own separately-OCR'd invoice.taxableAmount/totalAmount
+  // fields — those are read off a different spot on the page than the line-item table,
+  // so an OCR slip there (e.g. a misread digit) can silently disagree with the line
+  // items even though the lines themselves are correct. Summing the lines (which the
+  // user can already verify row by row) is the more reliable source of truth. CGST/SGST
+  // /IGST are kept from the invoice-level OCR since those are usually printed as their
+  // own clean total line and match reliably in practice.
+  const sumLineTaxable = round2(
+    invoice.lineItems.reduce((sum: number, li: (typeof invoice.lineItems)[number]) => sum + num(li.taxable), 0),
+  );
+  const discount = num(invoice.invoiceLevelDiscount);
+  const cgstTotal = num(invoice.cgst);
+  const sgstTotal = num(invoice.sgst);
+  const igstTotal = num(invoice.igst);
+  const computedTaxableAmount = round2(sumLineTaxable - discount);
+  const computedGrandTotal = round2(computedTaxableAmount + cgstTotal + sgstTotal + igstTotal);
+
   sheet.addRow({});
   const summaryRows: [string, number][] = [
-    ['Taxable Amount', num(invoice.taxableAmount)],
-    ['CGST', num(invoice.cgst)],
-    ['SGST', num(invoice.sgst)],
-    ['IGST', num(invoice.igst)],
-    ['Discount', num(invoice.invoiceLevelDiscount)],
-    ['Grand Total', num(invoice.totalAmount)],
+    ['Taxable Amount', computedTaxableAmount],
+    ['CGST', cgstTotal],
+    ['SGST', sgstTotal],
+    ['IGST', igstTotal],
+    ['Discount', discount],
+    ['Grand Total', computedGrandTotal],
   ];
   for (const [label, value] of summaryRows) {
     const row = sheet.addRow({ description: label, total: value });

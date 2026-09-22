@@ -28,6 +28,9 @@ export default function AdminPage() {
 
   const [newUser, setNewUser] = useState({ email: '', password: '', name: '', role: 'CLIENT_STAFF', clientId: '' });
   const [creatingUser, setCreatingUser] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editUser, setEditUser] = useState({ name: '', email: '', password: '' });
+  const [savingUser, setSavingUser] = useState(false);
 
   const load = async () => {
     const [cRes, uRes] = await Promise.all([fetch('/api/clients'), fetch('/api/admin/users')]);
@@ -90,6 +93,49 @@ export default function AdminPage() {
       setError(data.error ?? 'Could not create user');
     }
     setCreatingUser(false);
+  };
+
+  const startEditUser = (u: UserRow) => {
+    setEditingUserId(u.id);
+    setEditUser({ name: u.name, email: u.email, password: '' });
+    setError(null);
+  };
+
+  const cancelEditUser = () => {
+    setEditingUserId(null);
+    setEditUser({ name: '', email: '', password: '' });
+  };
+
+  const saveEditUser = async (id: string) => {
+    setSavingUser(true);
+    setError(null);
+    const patch: Record<string, string> = { name: editUser.name, email: editUser.email };
+    if (editUser.password) patch.password = editUser.password;
+    const res = await fetch(`/api/admin/users/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      cancelEditUser();
+      await load();
+    } else {
+      setError(data.error ?? 'Update failed');
+    }
+    setSavingUser(false);
+  };
+
+  const deleteUser = async (u: UserRow) => {
+    if (!window.confirm(`Delete the login "${u.name}" (${u.email})? This cannot be undone.`)) return;
+    setError(null);
+    const res = await fetch(`/api/admin/users/${u.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      await load();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? 'Delete failed');
+    }
   };
 
   return (
@@ -165,15 +211,60 @@ export default function AdminPage() {
         <div className="card" style={{ padding: 0 }}>
           <table>
             <thead>
-              <tr><th>Name</th><th>Email</th><th>Role</th><th>Client</th></tr>
+              <tr><th>Name</th><th>Email</th><th>Password</th><th>Role</th><th>Client</th><th></th></tr>
             </thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
-                  <td>{u.name}</td>
-                  <td>{u.email}</td>
-                  <td>{u.role === 'SUPER_ADMIN' ? 'Trustline Admin' : 'Client Staff'}</td>
-                  <td>{clients.find((c) => c.id === u.clientId)?.name ?? '—'}</td>
+                  {editingUserId === u.id ? (
+                    <>
+                      <td>
+                        <input
+                          value={editUser.name}
+                          onChange={(e) => setEditUser({ ...editUser, name: e.target.value })}
+                          style={{ width: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 13 }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="email"
+                          value={editUser.email}
+                          onChange={(e) => setEditUser({ ...editUser, email: e.target.value })}
+                          style={{ width: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 13 }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="password"
+                          placeholder="Leave blank to keep"
+                          minLength={8}
+                          value={editUser.password}
+                          onChange={(e) => setEditUser({ ...editUser, password: e.target.value })}
+                          style={{ width: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 13 }}
+                        />
+                      </td>
+                      <td>{u.role === 'SUPER_ADMIN' ? 'Trustline Admin' : 'Client Staff'}</td>
+                      <td>{clients.find((c) => c.id === u.clientId)?.name ?? '—'}</td>
+                      <td style={{ display: 'flex', gap: 6 }}>
+                        <button className="btn btn-primary btn-sm" disabled={savingUser} onClick={() => saveEditUser(u.id)}>
+                          {savingUser ? 'Saving…' : 'Save'}
+                        </button>
+                        <button className="btn btn-outline btn-sm" onClick={cancelEditUser}>Cancel</button>
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td>{u.name}</td>
+                      <td>{u.email}</td>
+                      <td style={{ color: 'var(--text-muted)', fontSize: 12 }}>••••••••</td>
+                      <td>{u.role === 'SUPER_ADMIN' ? 'Trustline Admin' : 'Client Staff'}</td>
+                      <td>{clients.find((c) => c.id === u.clientId)?.name ?? '—'}</td>
+                      <td style={{ display: 'flex', gap: 6 }}>
+                        <button className="btn btn-outline btn-sm" onClick={() => startEditUser(u)}>Edit</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => deleteUser(u)}>Delete</button>
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>

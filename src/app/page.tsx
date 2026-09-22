@@ -94,7 +94,7 @@ export default function Home() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadSession = async () => {
-    const res = await fetch('/api/auth/me');
+    const res = await fetch('/api/auth/me', { cache: 'no-store' });
     if (!res.ok) return;
     const data = await res.json();
     setUser(data.user);
@@ -105,7 +105,7 @@ export default function Home() {
   };
 
   const loadClients = async () => {
-    const res = await fetch('/api/clients');
+    const res = await fetch('/api/clients', { cache: 'no-store' });
     const data = await res.json();
     setClients(data.clients ?? []);
     if (!clientId && data.clients?.length) setClientId(data.clients[0].id);
@@ -113,7 +113,7 @@ export default function Home() {
 
   const loadInvoices = async (cid: string) => {
     if (!cid) return;
-    const res = await fetch(`/api/invoices?clientId=${cid}`);
+    const res = await fetch(`/api/invoices?clientId=${cid}`, { cache: 'no-store' });
     const data = await res.json();
     setInvoices(data.invoices ?? []);
   };
@@ -254,6 +254,11 @@ export default function Home() {
             )}
           </div>
           {uploadError && <div style={{ color: 'var(--danger)', marginTop: 12, fontSize: 14 }}>{uploadError}</div>}
+          <div style={{ textAlign: 'center', marginTop: 14 }}>
+            <a href="/capture" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
+              📷 Or scan with camera instead
+            </a>
+          </div>
         </div>
 
         <div className="card" style={{ padding: 0 }}>

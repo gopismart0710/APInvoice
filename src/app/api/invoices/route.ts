@@ -21,5 +21,5 @@ export async function GET(req: NextRequest) {
     orderBy: { createdAt: 'desc' },
   });
 
-  return NextResponse.json({ invoices });
+  return NextResponse.json({ invoices }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
       approvedBy,
       approvedAt: new Date(),
     },
-    include: { lineItems: true },
+    include: { lineItems: true, vendor: true },
   });
 
   return NextResponse.json({ invoice });

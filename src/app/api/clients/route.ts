@@ -12,7 +12,7 @@ export async function GET() {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
   }
   const clients = await prisma.client.findMany({ orderBy: { createdAt: 'asc' } });
-  return NextResponse.json({ clients });
+  return NextResponse.json({ clients }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(req: NextRequest) {

@@ -55,14 +55,10 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
   padding: 20px;
-  font-size: 12px;
-  color: var(--text-muted);
+  background: #fff;
 }
-.app-footer .powered { color: #ea580c; font-weight: 600; }
-.app-footer .brand-trust { color: var(--navy); font-weight: 700; }
-.app-footer .brand-line { color: #00c8f5; font-weight: 700; }
+.powered-by-logo { height: 28px; width: auto; }
 
 .container { max-width: 1100px; margin: 0 auto; padding: 32px; }
 

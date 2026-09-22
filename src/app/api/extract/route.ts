@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
       where: { clientId_invoiceNumber: { clientId, invoiceNumber } },
       update: { ...sharedFields, lineItems: { deleteMany: {}, create: lineItemRows } },
       create: { clientId, invoiceNumber, ...sharedFields, lineItems: { create: lineItemRows } },
-      include: { lineItems: true },
+      include: { lineItems: true, vendor: true },
     });
 
     return NextResponse.json({ invoice, requiresApproval: client.requiresApproval });

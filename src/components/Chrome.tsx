@@ -47,9 +47,8 @@ export function Header({ clientName, userName, isAdmin }: HeaderProps) {
 export function Footer() {
   return (
     <footer className="app-footer">
-      <span className="powered">POWERED BY</span>
-      <span className="brand-trust">Trust</span>
-      <span className="brand-line">line</span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/powered-by-trustline.png" alt="Powered by Trustline" className="powered-by-logo" />
     </footer>
   );
 }

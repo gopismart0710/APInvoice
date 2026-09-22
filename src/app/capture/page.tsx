@@ -1,0 +1,211 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Header, Footer } from '@/components/Chrome';
+
+interface SessionUser {
+  name: string;
+  role: 'SUPER_ADMIN' | 'CLIENT_STAFF';
+  clientId: string | null;
+  clientName: string | null;
+}
+
+interface ClientRow {
+  id: string;
+  name: string;
+}
+
+interface CapturedPage {
+  id: string;
+  dataUrl: string; // image/jpeg data URL, for both the thumbnail and upload
+}
+
+/**
+ * Guided camera capture for a multi-page invoice — Phase 1 of the "scan, don't just
+ * photograph" plan: a live camera feed with an on-screen alignment guide so staff
+ * naturally take a square, well-framed photo of each page, then a running thumbnail
+ * strip so all pages travel together as ONE deliberate session (this is what fixes the
+ * earlier "pages uploaded separately and overwrote each other" problem at the source,
+ * rather than relying on staff correctly multi-selecting files afterward).
+ * Phase 2 (auto edge-detect + perspective flatten + contrast cleanup) is a follow-up —
+ * not yet implemented here.
+ */
+export default function CapturePage() {
+  const router = useRouter();
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [clients, setClients] = useState<ClientRow[]>([]);
+  const [clientId, setClientId] = useState('');
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [pages, setPages] = useState<CapturedPage[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (!res.ok) { router.push('/login'); return; }
+      const data = await res.json();
+      setUser(data.user);
+      if (data.user?.role === 'CLIENT_STAFF' && data.user.clientId) {
+        setClientId(data.user.clientId);
+      } else if (data.user?.role === 'SUPER_ADMIN') {
+        const cRes = await fetch('/api/clients', { cache: 'no-store' });
+        const cData = await cRes.json();
+        setClients(cData.clients ?? []);
+        if (cData.clients?.length) setClientId(cData.clients[0].id);
+      }
+    })();
+  }, [router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false,
+        });
+        if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play();
+        }
+        setCameraReady(true);
+      } catch (err) {
+        setCameraError(
+          err instanceof Error && err.name === 'NotAllowedError'
+            ? 'Camera access was denied. Allow camera access for this site in your browser settings, then reload.'
+            : 'Could not access the camera on this device.',
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const capturePage = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+    setPages((prev) => [...prev, { id: `${Date.now()}-${prev.length}`, dataUrl }]);
+  };
+
+  const removePage = (id: string) => {
+    setPages((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const submitInvoice = async () => {
+    if (!clientId) { setSubmitError('No client selected'); return; }
+    if (pages.length === 0) { setSubmitError('Capture at least one page first'); return; }
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const files = pages.map((p) => ({ base64: p.dataUrl.split(',')[1], mimeType: 'image/jpeg' }));
+      const fileName = `Camera capture (${pages.length} page${pages.length > 1 ? 's' : ''})`;
+      const res = await fetch('/api/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId, files, fileName }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail ? `${data.error}: ${data.detail}` : (data.error ?? 'Extraction failed'));
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      router.push('/');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Upload failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      <Header
+        clientName={user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.name : user?.clientName ?? undefined}
+        userName={user?.name}
+      />
+      <div className="container" style={{ maxWidth: 640 }}>
+        <a href="/" style={{ fontSize: 13, color: 'var(--text-muted)', textDecoration: 'none' }}>&larr; Back to dashboard</a>
+        <h2 style={{ marginTop: 12 }}>Scan Invoice</h2>
+
+        {user?.role === 'SUPER_ADMIN' && clients.length > 1 && (
+          <div style={{ marginBottom: 16 }}>
+            <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="btn-outline btn">
+              {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+        )}
+
+        {cameraError ? (
+          <div className="card" style={{ color: 'var(--danger)' }}>{cameraError}</div>
+        ) : (
+          <div style={{ position: 'relative', borderRadius: 12, overflow: 'hidden', background: '#000', marginBottom: 16 }}>
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <video ref={videoRef} playsInline muted style={{ width: '100%', display: 'block' }} />
+            {/* Alignment guide — staff frame the invoice inside this box before capturing.
+                This alone (no processing) meaningfully improves photo consistency. */}
+            <div
+              style={{
+                position: 'absolute', inset: '8% 6%', border: '3px dashed rgba(217,119,6,0.85)',
+                borderRadius: 8, pointerEvents: 'none',
+              }}
+            />
+            {!cameraReady && (
+              <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
+                <span className="spinner" /> &nbsp;Starting camera…
+              </div>
+            )}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, marginBottom: 20 }}>
+          <button className="btn btn-primary" style={{ flex: 1 }} disabled={!cameraReady} onClick={capturePage}>
+            📷 Capture Page {pages.length > 0 ? `(${pages.length + 1})` : ''}
+          </button>
+        </div>
+
+        {pages.length > 0 && (
+          <>
+            <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 8, marginBottom: 16 }}>
+              {pages.map((p, idx) => (
+                <div key={p.id} style={{ position: 'relative', flexShrink: 0 }}>
+                  <img src={p.dataUrl} alt={`Page ${idx + 1}`} style={{ width: 80, height: 100, objectFit: 'cover', borderRadius: 6, border: '1px solid var(--border)' }} />
+                  <div style={{ position: 'absolute', top: 2, left: 2, background: 'rgba(5,17,31,0.75)', color: '#fff', fontSize: 10, padding: '1px 5px', borderRadius: 4 }}>
+                    {idx + 1}
+                  </div>
+                  <button
+                    onClick={() => removePage(p.id)}
+                    style={{ position: 'absolute', top: -6, right: -6, width: 20, height: 20, borderRadius: '50%', background: 'var(--danger)', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 12, lineHeight: '20px' }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {submitError && <div style={{ color: 'var(--danger)', marginBottom: 12, fontSize: 14 }}>{submitError}</div>}
+
+            <button className="btn btn-secondary" style={{ width: '100%' }} disabled={submitting} onClick={submitInvoice}>
+              {submitting ? 'Processing…' : `Done — Process Invoice (${pages.length} page${pages.length > 1 ? 's' : ''})`}
+            </button>
+          </>
+        )}
+      </div>
+      <Footer />
+    </>
+  );
+}

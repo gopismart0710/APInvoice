@@ -56,9 +56,9 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: #fff;
+  background: #000;
 }
-.powered-by-logo { height: 28px; width: auto; }
+.powered-by-logo { height: 44px; width: auto; }
 
 .container { max-width: 1100px; margin: 0 auto; padding: 32px; }
 

@@ -9,7 +9,7 @@ const STANDARD_COLUMNS: { header: string; key: string; width?: number }[] = [
   { header: 'Vendor Name', key: 'vendorName', width: 22 },
   { header: 'Vendor GSTIN', key: 'vendorGstin', width: 16 },
   { header: 'Vendor Item Code', key: 'vendorItemCode', width: 16 },
-  { header: 'Internal Code', key: 'matchedInternalCode', width: 16 },
+  { header: 'Internal Part No', key: 'matchedInternalCode', width: 16 },
   { header: 'Description', key: 'description', width: 28 },
   { header: 'HSN', key: 'hsn', width: 10 },
   { header: 'Qty', key: 'qty', width: 8 },
@@ -62,7 +62,7 @@ function allocateLineGst(
       cgst: num(li.cgst),
       sgst: num(li.sgst),
       igst: num(li.igst),
-      gstRate: num(li.gstRate),
+      gstRate: Math.round(num(li.gstRate)),
     }));
   }
 
@@ -79,7 +79,7 @@ function allocateLineGst(
     runningSgst += sgst;
     runningIgst += igst;
     const taxable = num(li.taxable);
-    const gstRate = taxable > 0 ? round2(((cgst + sgst + igst) / taxable) * 100) : 0;
+    const gstRate = taxable > 0 ? Math.round(((cgst + sgst + igst) / taxable) * 100) : 0;
     return { cgst, sgst, igst, gstRate };
   });
 }
@@ -100,8 +100,9 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
 
   // These columns hold genuinely numeric data — written as JS numbers below so Excel
   // treats them as numbers (right-aligned, usable in SUM()/formulas), not as text.
+  // GST % is a whole-number rate (e.g. 18, not 18.00), so it gets its own format.
   const NUMERIC_KEYS = new Set([
-    'qty', 'rate', 'mrp', 'discount', 'taxable', 'gstRate', 'cgst', 'sgst', 'igst', 'total', 'totalInclGst',
+    'qty', 'rate', 'mrp', 'discount', 'taxable', 'cgst', 'sgst', 'igst', 'total', 'totalInclGst',
   ]);
 
   const workbook = new ExcelJS.Workbook();
@@ -110,7 +111,7 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
     header: c.header,
     key: c.key,
     width: c.width ?? 14,
-    style: NUMERIC_KEYS.has(c.key) ? { numFmt: '#,##0.00' } : undefined,
+    style: c.key === 'gstRate' ? { numFmt: '0' } : NUMERIC_KEYS.has(c.key) ? { numFmt: '#,##0.00' } : undefined,
   }));
   sheet.getRow(1).font = { bold: true };
 
@@ -126,7 +127,7 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
       vendorName: invoice.vendor?.name ?? '',
       vendorGstin: invoice.vendorGstin,
       vendorItemCode: li.vendorItemCode,
-      matchedInternalCode: li.matchedInternalCode ?? '(unmatched)',
+      matchedInternalCode: li.matchedInternalCode ?? '',
       description: li.description,
       hsn: li.hsn,
       qty: num(li.qty),

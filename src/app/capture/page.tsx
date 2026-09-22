@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Header, Footer } from '@/components/Chrome';
 
 interface SessionUser {
@@ -32,7 +32,16 @@ interface CapturedPage {
  * not yet implemented here.
  */
 export default function CapturePage() {
+  return (
+    <Suspense fallback={null}>
+      <CapturePageInner />
+    </Suspense>
+  );
+}
+
+function CapturePageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
@@ -57,10 +66,18 @@ export default function CapturePage() {
         const cRes = await fetch('/api/clients', { cache: 'no-store' });
         const cData = await cRes.json();
         setClients(cData.clients ?? []);
-        if (cData.clients?.length) setClientId(cData.clients[0].id);
+        // A QR code scanned from the dashboard (see openScanFlow in page.tsx) carries the
+        // client that was selected there — honor it if it's a real client, so scanning
+        // the code lands staff exactly where they'd expect, not on whatever client
+        // happens to be first in the list.
+        const qrClientId = searchParams.get('clientId');
+        const preselected = qrClientId && cData.clients?.some((c: ClientRow) => c.id === qrClientId)
+          ? qrClientId
+          : cData.clients?.[0]?.id;
+        if (preselected) setClientId(preselected);
       }
     })();
-  }, [router]);
+  }, [router, searchParams]);
 
   useEffect(() => {
     let cancelled = false;

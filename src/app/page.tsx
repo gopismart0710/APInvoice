@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import { Header, Footer } from '@/components/Chrome';
 
 interface LineItem {
@@ -92,7 +93,29 @@ export default function Home() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [scanQrUrl, setScanQrUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  /**
+   * "Scan with camera" needs a working camera, which on a desktop/laptop usually means
+   * a webcam pointed the wrong way (or none at all) — staff actually want to use their
+   * phone. On a phone, jump straight into the capture page; on a desktop, show a QR
+   * code so staff can scan it with their phone and land directly on /capture there,
+   * pre-scoped to the currently selected client.
+   */
+  const isMobileDevice = () =>
+    typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
+  const openScanFlow = async () => {
+    if (isMobileDevice()) {
+      window.location.href = '/capture';
+      return;
+    }
+    const target = new URL('/capture', window.location.origin);
+    if (clientId) target.searchParams.set('clientId', clientId);
+    const dataUrl = await QRCode.toDataURL(target.toString(), { width: 320, margin: 1 });
+    setScanQrUrl(dataUrl);
+  };
 
   const loadSession = async () => {
     const res = await fetch('/api/auth/me', { cache: 'no-store' });
@@ -256,11 +279,31 @@ export default function Home() {
           </div>
           {uploadError && <div style={{ color: 'var(--danger)', marginTop: 12, fontSize: 14 }}>{uploadError}</div>}
           <div style={{ textAlign: 'center', marginTop: 14 }}>
-            <a href="/capture" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={openScanFlow}>
               📷 Or scan with camera instead
-            </a>
+            </button>
           </div>
         </div>
+
+        {scanQrUrl && (
+          <div className="detail-overlay" onClick={() => setScanQrUrl(null)}>
+            <div
+              className="detail-panel"
+              style={{ maxWidth: 380, textAlign: 'center' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 style={{ marginTop: 0 }}>Scan with your phone</h3>
+              <p style={{ fontSize: 14, color: 'var(--text-muted)' }}>
+                Open your phone&apos;s camera and point it at this code — it&apos;ll take you straight to the invoice scan page.
+              </p>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={scanQrUrl} alt="QR code to open the scan page on your phone" style={{ width: '100%', maxWidth: 280, margin: '0 auto' }} />
+              <button className="btn btn-outline" style={{ marginTop: 16 }} onClick={() => setScanQrUrl(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="card" style={{ padding: 0 }}>
           {invoices.length === 0 ? (
@@ -342,13 +385,13 @@ export default function Home() {
 
             <h3 style={{ marginBottom: 4, fontSize: 15 }}>Line Items ({selected.lineItems.length})</h3>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-              &quot;Internal Code&quot; is your own item code, matched from the vendor&apos;s part number via the item master. Everything shows &quot;unmatched&quot; until an item master is uploaded for this client.
+              &quot;Internal Part No&quot; is your own item code, matched from the vendor&apos;s part number via the item master. It stays blank until an item master is uploaded for this client.
             </div>
             <div style={{ overflowX: 'auto' }}>
               <table>
                 <thead>
                   <tr>
-                    <th>Item Code</th><th>Internal Code</th><th>Description</th><th>HSN</th>
+                    <th>Item Code</th><th>Internal Part No</th><th>Description</th><th>HSN</th>
                     <th>Qty</th><th>Rate</th><th>MRP</th><th>GST%</th><th>Total</th>
                   </tr>
                 </thead>
@@ -356,7 +399,7 @@ export default function Home() {
                   {selected.lineItems.map((li) => (
                     <tr key={li.id}>
                       <td>{li.vendorItemCode}</td>
-                      <td>{li.matched ? <span className="matched">{li.matchedInternalCode}</span> : <span className="unmatched">unmatched</span>}</td>
+                      <td>{li.matched ? <span className="matched">{li.matchedInternalCode}</span> : ''}</td>
                       <td>{li.description}</td>
                       <td>{li.hsn}</td>
                       <td>{li.qty}</td>

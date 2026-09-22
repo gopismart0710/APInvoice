@@ -143,6 +143,27 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
     });
   });
 
+  // Invoice-level summary — a discount some vendors apply doesn't change the tax
+  // calculation at all (GST is charged on the pre-discount taxable value; the discount
+  // only reduces what's finally payable), so it can't be folded into the per-line rows
+  // above without being misleading. Instead it's shown once, in a small summary block
+  // after the line items, the same way it's laid out on the paper invoice itself —
+  // Taxable Amount + CGST + SGST + IGST − Discount = Grand Total (matches the invoice's
+  // own printed total, and the dashboard's total).
+  sheet.addRow({});
+  const summaryRows: [string, number][] = [
+    ['Taxable Amount', num(invoice.taxableAmount)],
+    ['CGST', num(invoice.cgst)],
+    ['SGST', num(invoice.sgst)],
+    ['IGST', num(invoice.igst)],
+    ['Discount', num(invoice.invoiceLevelDiscount)],
+    ['Grand Total', num(invoice.totalAmount)],
+  ];
+  for (const [label, value] of summaryRows) {
+    const row = sheet.addRow({ description: label, total: value });
+    if (label === 'Grand Total') row.font = { bold: true };
+  }
+
   const arrayBuffer = await workbook.xlsx.writeBuffer();
   const safeInvoiceNumber = invoice.invoiceNumber.replace(/[\\/:*?"<>|]/g, '-');
 

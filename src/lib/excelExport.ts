@@ -21,19 +21,68 @@ const STANDARD_COLUMNS: { header: string; key: string; width?: number }[] = [
   { header: 'CGST', key: 'cgst', width: 10 },
   { header: 'SGST', key: 'sgst', width: 10 },
   { header: 'IGST', key: 'igst', width: 10 },
-  { header: 'Line Total', key: 'total', width: 12 },
-  // Invoice-level figures — repeated on every row (same pattern as Invoice No, Vendor
-  // Name, etc.), but clearly labeled "Invoice ..." so they are never mistaken for a
-  // per-line amount. These carry the authoritative GST/total for the invoice as a whole,
-  // since most vendor invoices only print GST once, as an invoice/HSN-level summary —
-  // NOT split per line — so the per-line CGST/SGST/IGST columns above are often "0".
-  { header: 'Invoice Taxable Amount', key: 'invoiceTaxableAmount', width: 16 },
-  { header: 'Invoice CGST', key: 'invoiceCgst', width: 14 },
-  { header: 'Invoice SGST', key: 'invoiceSgst', width: 14 },
-  { header: 'Invoice IGST', key: 'invoiceIgst', width: 14 },
-  { header: 'Invoice Discount', key: 'invoiceDiscount', width: 14 },
-  { header: 'Invoice Total Amount', key: 'invoiceTotalAmount', width: 16 },
+  { header: 'Line Total (Excl. GST)', key: 'total', width: 14 },
+  { header: 'Line Total (Incl. GST)', key: 'totalInclGst', width: 14 },
 ];
+
+function num(v: string | null | undefined): number {
+  const n = parseFloat((v ?? '').replace(/,/g, ''));
+  return Number.isFinite(n) ? n : 0;
+}
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Most vendor invoices only print GST once, as an invoice-level (or HSN-wise) summary —
+ * NOT split per line — so extraction deliberately leaves per-line gstRate/cgst/sgst/igst
+ * at "0" in that case rather than inventing a split (see extraction.ts). That made the
+ * Excel export look like tax wasn't "captured" at all, even though the invoice-level
+ * figures were saved correctly. Rather than surface a separate, confusing set of
+ * "Invoice ..." columns, we back-calculate each line's share of the invoice-level GST
+ * here, proportional to its share of the invoice's total taxable amount, and fold it
+ * into the same CGST/SGST/IGST/GST% columns — so every invoice reconciles using one
+ * consistent set of columns, whether the vendor printed GST per line or only as a
+ * summary. Lines that DO already carry genuine printed per-line GST are left untouched.
+ * Rounding is corrected on the last line so the column sums exactly match the invoice's
+ * own printed CGST/SGST/IGST totals.
+ */
+function allocateLineGst(
+  invoice: { taxableAmount: string | null; cgst: string | null; sgst: string | null; igst: string | null },
+  lineItems: { taxable: string | null; cgst: string | null; sgst: string | null; igst: string | null; gstRate: string | null }[],
+) {
+  const hasPerLineGst = lineItems.some((li) => num(li.cgst) > 0 || num(li.sgst) > 0 || num(li.igst) > 0);
+  const invCgst = num(invoice.cgst);
+  const invSgst = num(invoice.sgst);
+  const invIgst = num(invoice.igst);
+  const sumTaxable = lineItems.reduce((sum, li) => sum + num(li.taxable), 0);
+
+  if (hasPerLineGst || sumTaxable <= 0 || (invCgst <= 0 && invSgst <= 0 && invIgst <= 0)) {
+    // Nothing to back-calculate — either genuine per-line GST already exists, or there's
+    // no invoice-level GST to allocate at all.
+    return lineItems.map((li) => ({
+      cgst: num(li.cgst),
+      sgst: num(li.sgst),
+      igst: num(li.igst),
+      gstRate: num(li.gstRate),
+    }));
+  }
+
+  let runningCgst = 0;
+  let runningSgst = 0;
+  let runningIgst = 0;
+  return lineItems.map((li, idx) => {
+    const isLast = idx === lineItems.length - 1;
+    const share = num(li.taxable) / sumTaxable;
+    const cgst = isLast ? round2(invCgst - runningCgst) : round2(invCgst * share);
+    const sgst = isLast ? round2(invSgst - runningSgst) : round2(invSgst * share);
+    const igst = isLast ? round2(invIgst - runningIgst) : round2(invIgst * share);
+    runningCgst += cgst;
+    runningSgst += sgst;
+    runningIgst += igst;
+    const taxable = num(li.taxable);
+    const gstRate = taxable > 0 ? round2(((cgst + sgst + igst) / taxable) * 100) : 0;
+    return { cgst, sgst, igst, gstRate };
+  });
+}
 
 /**
  * Builds the invoice's Excel export, one row per line item, using the client's
@@ -49,12 +98,27 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
   const columns: { header: string; key: string; width?: number }[] =
     (invoice.client.columnMapping as typeof STANDARD_COLUMNS | null) ?? STANDARD_COLUMNS;
 
+  // These columns hold genuinely numeric data — written as JS numbers below so Excel
+  // treats them as numbers (right-aligned, usable in SUM()/formulas), not as text.
+  const NUMERIC_KEYS = new Set([
+    'qty', 'rate', 'mrp', 'discount', 'taxable', 'gstRate', 'cgst', 'sgst', 'igst', 'total', 'totalInclGst',
+  ]);
+
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet('Invoice');
-  sheet.columns = columns.map((c) => ({ header: c.header, key: c.key, width: c.width ?? 14 }));
+  sheet.columns = columns.map((c) => ({
+    header: c.header,
+    key: c.key,
+    width: c.width ?? 14,
+    style: NUMERIC_KEYS.has(c.key) ? { numFmt: '#,##0.00' } : undefined,
+  }));
   sheet.getRow(1).font = { bold: true };
 
-  for (const li of invoice.lineItems) {
+  const allocated = allocateLineGst(invoice, invoice.lineItems);
+
+  invoice.lineItems.forEach((li: (typeof invoice.lineItems)[number], idx: number) => {
+    const { cgst, sgst, igst, gstRate } = allocated[idx];
+    const taxable = num(li.taxable);
     sheet.addRow({
       invoiceNumber: invoice.invoiceNumber,
       invoiceDate: invoice.invoiceDate,
@@ -65,24 +129,19 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
       matchedInternalCode: li.matchedInternalCode ?? '(unmatched)',
       description: li.description,
       hsn: li.hsn,
-      qty: li.qty,
-      rate: li.rate,
-      mrp: li.mrp,
-      discount: li.discount,
-      taxable: li.taxable,
-      gstRate: li.gstRate,
-      cgst: li.cgst,
-      sgst: li.sgst,
-      igst: li.igst,
-      total: li.total,
-      invoiceTaxableAmount: invoice.taxableAmount,
-      invoiceCgst: invoice.cgst,
-      invoiceSgst: invoice.sgst,
-      invoiceIgst: invoice.igst,
-      invoiceDiscount: invoice.invoiceLevelDiscount,
-      invoiceTotalAmount: invoice.totalAmount,
+      qty: num(li.qty),
+      rate: num(li.rate),
+      mrp: num(li.mrp),
+      discount: num(li.discount),
+      taxable,
+      gstRate,
+      cgst,
+      sgst,
+      igst,
+      total: num(li.total),
+      totalInclGst: round2(taxable + cgst + sgst + igst),
     });
-  }
+  });
 
   const arrayBuffer = await workbook.xlsx.writeBuffer();
   const safeInvoiceNumber = invoice.invoiceNumber.replace(/[\\/:*?"<>|]/g, '-');

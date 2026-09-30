@@ -29,6 +29,8 @@ export interface ExtractedPage {
   vendorGstin: string;
   vendorName: string;
   buyerGstin: string;
+  billToAddress: string;   // recipient's billing address, as printed
+  shipToAddress: string;   // delivery address, as printed (often identical to bill-to)
   invoiceLevelDiscount: string;  // "" if discount is line-item wise instead
   taxableAmount: string;
   cgst: string;
@@ -53,6 +55,8 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 - invoiceNumber, invoiceDate (DD-MM-YYYY), poNumber
 - vendorGstin (seller's GSTIN), vendorName
 - buyerGstin (recipient's GSTIN — used to cross-check against our own company's GSTIN)
+- billToAddress: the "Bill To" address block, as printed (may be labeled "Billed to", "Invoice to", "Customer Address", etc.)
+- shipToAddress: the "Ship To"/"Delivered To" address block, as printed. Often identical to billToAddress — capture it separately anyway rather than assuming they match.
 - invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). Leave "" if discount is only ever shown per line item instead.
 - taxableAmount, cgst, sgst, igst, totalAmount: invoice-level totals if printed on this page (often only on the last page), else "".
 
@@ -102,6 +106,8 @@ const RESPONSE_SCHEMA = {
     vendorGstin: { type: Type.STRING },
     vendorName: { type: Type.STRING },
     buyerGstin: { type: Type.STRING },
+    billToAddress: { type: Type.STRING },
+    shipToAddress: { type: Type.STRING },
     invoiceLevelDiscount: { type: Type.STRING },
     taxableAmount: { type: Type.STRING },
     cgst: { type: Type.STRING },
@@ -192,6 +198,8 @@ export async function extractPage(
     vendorGstin: str(parsed.vendorGstin),
     vendorName: str(parsed.vendorName),
     buyerGstin: str(parsed.buyerGstin),
+    billToAddress: str(parsed.billToAddress),
+    shipToAddress: str(parsed.shipToAddress),
     invoiceLevelDiscount: str(parsed.invoiceLevelDiscount),
     taxableAmount: str(parsed.taxableAmount),
     cgst: str(parsed.cgst),
@@ -257,6 +265,8 @@ export async function extractMultiPageInvoice(
     vendorGstin: firstNonEmpty('vendorGstin'),
     vendorName: firstNonEmpty('vendorName'),
     buyerGstin: firstNonEmpty('buyerGstin'),
+    billToAddress: firstNonEmpty('billToAddress'),
+    shipToAddress: firstNonEmpty('shipToAddress'),
     invoiceLevelDiscount: lastNonEmpty('invoiceLevelDiscount'),
     taxableAmount: lastNonEmpty('taxableAmount'),
     cgst: lastNonEmpty('cgst'),

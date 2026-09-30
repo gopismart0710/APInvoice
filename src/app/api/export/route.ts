@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { client: true } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
-  if (session.role === 'CLIENT_STAFF' && invoice.clientId !== session.clientId) {
+  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
 

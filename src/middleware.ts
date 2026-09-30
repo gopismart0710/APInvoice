@@ -24,7 +24,7 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  if (pathname.startsWith('/admin') && session.role !== 'SUPER_ADMIN') {
+  if (pathname.startsWith('/admin') && session.role !== 'SUPER_ADMIN' && session.role !== 'CLIENT_ADMIN') {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
     }

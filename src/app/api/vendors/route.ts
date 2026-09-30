@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 
   const body = await req.json();
-  const clientId = session.role === 'CLIENT_STAFF' ? session.clientId : body.clientId;
+  const clientId = session.role !== 'SUPER_ADMIN' ? session.clientId : body.clientId;
   const { vendors } = body;
   if (!clientId || !Array.isArray(vendors)) {
     return NextResponse.json({ error: 'clientId and vendors[] are required' }, { status: 400 });
@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 
   const requestedClientId = req.nextUrl.searchParams.get('clientId');
-  const clientId = session.role === 'CLIENT_STAFF' ? session.clientId : requestedClientId;
+  const clientId = session.role !== 'SUPER_ADMIN' ? session.clientId : requestedClientId;
   if (!clientId) return NextResponse.json({ error: 'clientId is required' }, { status: 400 });
   const vendors = await prisma.vendor.findMany({ where: { clientId } });
   return NextResponse.json({ vendors });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Header, Footer } from '@/components/Chrome';
 
 interface ClientRow {
@@ -15,11 +15,39 @@ interface UserRow {
   id: string;
   email: string;
   name: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
   clientId: string | null;
 }
 
+interface SessionUser {
+  name: string;
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
+  clientId: string | null;
+  clientName: string | null;
+}
+
+const ROLE_LABEL: Record<string, string> = {
+  SUPER_ADMIN: 'Trustline Admin',
+  CLIENT_ADMIN: 'Client Admin',
+  CLIENT_STAFF: 'Client Staff',
+};
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      resolve(result.includes(',') ? result.split(',')[1] : result);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
 export default function AdminPage() {
+  const [me, setMe] = useState<SessionUser | null>(null);
+  const isSuperAdmin = me?.role === 'SUPER_ADMIN';
+
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [newClientName, setNewClientName] = useState('');
@@ -32,12 +60,30 @@ export default function AdminPage() {
   const [editUser, setEditUser] = useState({ name: '', email: '', password: '' });
   const [savingUser, setSavingUser] = useState(false);
 
+  // Item Master / Vendor Master upload — CLIENT_ADMIN uploads for their own client;
+  // SUPER_ADMIN picks which client first.
+  const [masterClientId, setMasterClientId] = useState('');
+  const [itemMasterStatus, setItemMasterStatus] = useState<string | null>(null);
+  const [vendorMasterStatus, setVendorMasterStatus] = useState<string | null>(null);
+  const itemFileRef = useRef<HTMLInputElement>(null);
+  const vendorFileRef = useRef<HTMLInputElement>(null);
+
   const load = async () => {
-    const [cRes, uRes] = await Promise.all([fetch('/api/clients'), fetch('/api/admin/users')]);
+    const meRes = await fetch('/api/auth/me', { cache: 'no-store' });
+    const meData = await meRes.json();
+    setMe(meData.user ?? null);
+    if (meData.user?.role !== 'SUPER_ADMIN' && meData.user?.clientId) {
+      setMasterClientId(meData.user.clientId);
+    }
+
+    const [cRes, uRes] = await Promise.all([fetch('/api/clients', { cache: 'no-store' }), fetch('/api/admin/users', { cache: 'no-store' })]);
     const cData = await cRes.json();
     const uData = await uRes.json();
     setClients(cData.clients ?? []);
     setUsers(uData.users ?? []);
+    if (meData.user?.role === 'SUPER_ADMIN' && !masterClientId && cData.clients?.length) {
+      setMasterClientId(cData.clients[0].id);
+    }
   };
 
   useEffect(() => { load(); }, []);
@@ -138,83 +184,153 @@ export default function AdminPage() {
     }
   };
 
+  const uploadMaster = async (kind: 'items' | 'vendors', file: File) => {
+    const setStatus = kind === 'items' ? setItemMasterStatus : setVendorMasterStatus;
+    setStatus('Uploading…');
+    setError(null);
+    try {
+      const base64 = await fileToBase64(file);
+      const res = await fetch(`/api/admin/import-${kind}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: masterClientId, base64 }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Import failed');
+      setStatus(`Imported ${data.upserted} row${data.upserted === 1 ? '' : 's'}.`);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'Import failed');
+    }
+  };
+
+  // CLIENT_ADMIN only manages their own client's staff — visible list is already
+  // scoped server-side, but the client column is pointless when there's only one.
+  const visibleUsers = users;
+
   return (
     <>
-      <Header userName="Admin" isAdmin />
+      <Header userName={me?.name ?? 'Admin'} isAdmin />
       <div className="container">
         <a href="/" style={{ fontSize: 13, color: 'var(--text-muted)', textDecoration: 'none' }}>&larr; Back to dashboard</a>
-        <h2 style={{ marginTop: 16 }}>Clients</h2>
-        {error && <div style={{ color: 'var(--danger)', marginBottom: 12, fontSize: 14 }}>{error}</div>}
+        {error && <div style={{ color: 'var(--danger)', margin: '16px 0', fontSize: 14 }}>{error}</div>}
 
-        <div className="card" style={{ padding: 0 }}>
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Requires Approval</th>
-                <th>Output Mode</th>
-                <th>ERP Type</th>
-              </tr>
-            </thead>
-            <tbody>
-              {clients.map((c) => (
-                <tr key={c.id}>
-                  <td>{c.name}</td>
-                  <td>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <input
-                        type="checkbox"
-                        checked={c.requiresApproval}
-                        disabled={savingClientId === c.id}
-                        onChange={(e) => updateClient(c.id, { requiresApproval: e.target.checked })}
-                      />
-                      {c.requiresApproval ? 'Staff must approve' : 'Auto-approved'}
-                    </label>
-                  </td>
-                  <td>
-                    <select
-                      value={c.outputMode}
-                      disabled={savingClientId === c.id}
-                      onChange={(e) => updateClient(c.id, { outputMode: e.target.value as ClientRow['outputMode'] })}
-                      className="btn btn-outline btn-sm"
-                    >
-                      <option value="EXCEL">Excel</option>
-                      <option value="ERP">ERP push</option>
-                      <option value="BOTH">Both</option>
-                    </select>
-                  </td>
-                  <td>
-                    <input
-                      defaultValue={c.erpType ?? ''}
-                      placeholder="e.g. SAP"
-                      onBlur={(e) => { if (e.target.value !== (c.erpType ?? '')) updateClient(c.id, { erpType: e.target.value }); }}
-                      style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 13, width: 100 }}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {isSuperAdmin && (
+          <>
+            <h2 style={{ marginTop: 16 }}>Clients</h2>
+            <div className="card" style={{ padding: 0 }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Requires Approval</th>
+                    <th>Output Mode</th>
+                    <th>ERP Type</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clients.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.name}</td>
+                      <td>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <input
+                            type="checkbox"
+                            checked={c.requiresApproval}
+                            disabled={savingClientId === c.id}
+                            onChange={(e) => updateClient(c.id, { requiresApproval: e.target.checked })}
+                          />
+                          {c.requiresApproval ? 'Staff must approve' : 'Auto-approved'}
+                        </label>
+                      </td>
+                      <td>
+                        <select
+                          value={c.outputMode}
+                          disabled={savingClientId === c.id}
+                          onChange={(e) => updateClient(c.id, { outputMode: e.target.value as ClientRow['outputMode'] })}
+                          className="btn btn-outline btn-sm"
+                        >
+                          <option value="EXCEL">Excel</option>
+                          <option value="ERP">ERP push</option>
+                          <option value="BOTH">Both</option>
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          defaultValue={c.erpType ?? ''}
+                          placeholder="e.g. SAP"
+                          onBlur={(e) => { if (e.target.value !== (c.erpType ?? '')) updateClient(c.id, { erpType: e.target.value }); }}
+                          style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 13, width: 100 }}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <form onSubmit={createClient} className="card" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+              <input
+                value={newClientName}
+                onChange={(e) => setNewClientName(e.target.value)}
+                placeholder="New client name (e.g. a new retailer)"
+                style={{ flex: 1, padding: '9px 12px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 14 }}
+              />
+              <button type="submit" className="btn btn-primary">Add Client</button>
+            </form>
+          </>
+        )}
+
+        <h2>Item &amp; Vendor Master</h2>
+        <div className="card">
+          {isSuperAdmin && (
+            <div style={{ marginBottom: 16 }}>
+              <div className="field-label">Client</div>
+              <select value={masterClientId} onChange={(e) => setMasterClientId(e.target.value)} className="btn btn-outline btn-sm">
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+          )}
+          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
+            Upload an Excel/CSV file with headers in the first row. Item Master needs <strong>Part No</strong> and{' '}
+            <strong>Internal Code</strong> columns (Description optional). Vendor Master needs <strong>GSTIN</strong> and{' '}
+            <strong>Vendor Name</strong> columns (Vendor Code optional). Re-uploading updates existing rows rather than duplicating them.
+          </p>
+          <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+            <div>
+              <div className="field-label" style={{ marginBottom: 6 }}>Item Master</div>
+              <input
+                ref={itemFileRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                style={{ display: 'none' }}
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadMaster('items', f); e.target.value = ''; }}
+              />
+              <button className="btn btn-outline btn-sm" onClick={() => itemFileRef.current?.click()}>Upload Item Master</button>
+              {itemMasterStatus && <div style={{ fontSize: 12, marginTop: 6, color: 'var(--text-muted)' }}>{itemMasterStatus}</div>}
+            </div>
+            <div>
+              <div className="field-label" style={{ marginBottom: 6 }}>Vendor Master</div>
+              <input
+                ref={vendorFileRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                style={{ display: 'none' }}
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadMaster('vendors', f); e.target.value = ''; }}
+              />
+              <button className="btn btn-outline btn-sm" onClick={() => vendorFileRef.current?.click()}>Upload Vendor Master</button>
+              {vendorMasterStatus && <div style={{ fontSize: 12, marginTop: 6, color: 'var(--text-muted)' }}>{vendorMasterStatus}</div>}
+            </div>
+          </div>
         </div>
-
-        <form onSubmit={createClient} className="card" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <input
-            value={newClientName}
-            onChange={(e) => setNewClientName(e.target.value)}
-            placeholder="New client name (e.g. a new retailer)"
-            style={{ flex: 1, padding: '9px 12px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 14 }}
-          />
-          <button type="submit" className="btn btn-primary">Add Client</button>
-        </form>
 
         <h2>Logins</h2>
         <div className="card" style={{ padding: 0 }}>
           <table>
             <thead>
-              <tr><th>Name</th><th>Email</th><th>Password</th><th>Role</th><th>Client</th><th></th></tr>
+              <tr><th>Name</th><th>Email</th><th>Password</th><th>Role</th>{isSuperAdmin && <th>Client</th>}<th></th></tr>
             </thead>
             <tbody>
-              {users.map((u) => (
+              {visibleUsers.map((u) => (
                 <tr key={u.id}>
                   {editingUserId === u.id ? (
                     <>
@@ -243,8 +359,8 @@ export default function AdminPage() {
                           style={{ width: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 13 }}
                         />
                       </td>
-                      <td>{u.role === 'SUPER_ADMIN' ? 'Trustline Admin' : 'Client Staff'}</td>
-                      <td>{clients.find((c) => c.id === u.clientId)?.name ?? '—'}</td>
+                      <td>{ROLE_LABEL[u.role]}</td>
+                      {isSuperAdmin && <td>{clients.find((c) => c.id === u.clientId)?.name ?? '—'}</td>}
                       <td style={{ display: 'flex', gap: 6 }}>
                         <button className="btn btn-primary btn-sm" disabled={savingUser} onClick={() => saveEditUser(u.id)}>
                           {savingUser ? 'Saving…' : 'Save'}
@@ -257,11 +373,15 @@ export default function AdminPage() {
                       <td>{u.name}</td>
                       <td>{u.email}</td>
                       <td style={{ color: 'var(--text-muted)', fontSize: 12 }}>••••••••</td>
-                      <td>{u.role === 'SUPER_ADMIN' ? 'Trustline Admin' : 'Client Staff'}</td>
-                      <td>{clients.find((c) => c.id === u.clientId)?.name ?? '—'}</td>
+                      <td>{ROLE_LABEL[u.role]}</td>
+                      {isSuperAdmin && <td>{clients.find((c) => c.id === u.clientId)?.name ?? '—'}</td>}
                       <td style={{ display: 'flex', gap: 6 }}>
-                        <button className="btn btn-outline btn-sm" onClick={() => startEditUser(u)}>Edit</button>
-                        <button className="btn btn-danger btn-sm" onClick={() => deleteUser(u)}>Delete</button>
+                        {(isSuperAdmin || u.role === 'CLIENT_STAFF') && (
+                          <>
+                            <button className="btn btn-outline btn-sm" onClick={() => startEditUser(u)}>Edit</button>
+                            <button className="btn btn-danger btn-sm" onClick={() => deleteUser(u)}>Delete</button>
+                          </>
+                        )}
                       </td>
                     </>
                   )}
@@ -271,7 +391,7 @@ export default function AdminPage() {
           </table>
         </div>
 
-        <form onSubmit={createUser} className="card" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr auto', gap: 10, alignItems: 'end' }}>
+        <form onSubmit={createUser} className="card" style={{ display: 'grid', gridTemplateColumns: isSuperAdmin ? '1fr 1fr 1fr 1fr auto' : '1fr 1fr 1fr auto', gap: 10, alignItems: 'end' }}>
           <div>
             <div className="field-label">Name</div>
             <input required value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} style={{ width: '100%', padding: '9px 12px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit' }} />
@@ -284,14 +404,17 @@ export default function AdminPage() {
             <div className="field-label">Password</div>
             <input required type="password" minLength={8} value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} style={{ width: '100%', padding: '9px 12px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit' }} />
           </div>
-          <div>
-            <div className="field-label">Role</div>
-            <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })} className="btn btn-outline btn-sm" style={{ width: '100%' }}>
-              <option value="CLIENT_STAFF">Client Staff</option>
-              <option value="SUPER_ADMIN">Trustline Admin</option>
-            </select>
-          </div>
-          {newUser.role === 'CLIENT_STAFF' && (
+          {isSuperAdmin && (
+            <div>
+              <div className="field-label">Role</div>
+              <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })} className="btn btn-outline btn-sm" style={{ width: '100%' }}>
+                <option value="CLIENT_STAFF">Client Staff</option>
+                <option value="CLIENT_ADMIN">Client Admin</option>
+                <option value="SUPER_ADMIN">Trustline Admin</option>
+              </select>
+            </div>
+          )}
+          {isSuperAdmin && newUser.role !== 'SUPER_ADMIN' && (
             <div>
               <div className="field-label">Client</div>
               <select required value={newUser.clientId} onChange={(e) => setNewUser({ ...newUser, clientId: e.target.value })} className="btn btn-outline btn-sm" style={{ width: '100%' }}>

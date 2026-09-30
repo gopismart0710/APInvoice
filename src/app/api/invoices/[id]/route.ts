@@ -16,7 +16,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
 
-  if (session.role === 'CLIENT_STAFF' && invoice.clientId !== session.clientId) {
+  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
   if (invoice.status !== 'EXPORTED') {

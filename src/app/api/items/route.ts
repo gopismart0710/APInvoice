@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json();
   // CLIENT_STAFF can only ever write their own client's item master.
-  const clientId = session.role === 'CLIENT_STAFF' ? session.clientId : body.clientId;
+  const clientId = session.role !== 'SUPER_ADMIN' ? session.clientId : body.clientId;
   const { items } = body;
   if (!clientId || !Array.isArray(items)) {
     return NextResponse.json({ error: 'clientId and items[] are required' }, { status: 400 });
@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 
   const requestedClientId = req.nextUrl.searchParams.get('clientId');
-  const clientId = session.role === 'CLIENT_STAFF' ? session.clientId : requestedClientId;
+  const clientId = session.role !== 'SUPER_ADMIN' ? session.clientId : requestedClientId;
   if (!clientId) return NextResponse.json({ error: 'clientId is required' }, { status: 400 });
   const items = await prisma.itemMaster.findMany({ where: { clientId } });
   return NextResponse.json({ items });

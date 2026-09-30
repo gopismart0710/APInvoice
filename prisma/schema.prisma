@@ -40,6 +40,7 @@ model User {
 
 enum UserRole {
   SUPER_ADMIN   // Trustline — manages all clients, item masters, approval config
+  CLIENT_ADMIN  // the retailer's own admin — manages their store's staff logins, scoped to their client
   CLIENT_STAFF  // the retailer's own staff — review/approve/export only, scoped to their client
 }
 
@@ -91,6 +92,8 @@ model Invoice {
   poNumber          String?
   vendorGstin       String?
   buyerGstin        String?
+  billToAddress     String?                              // recipient's billing address, as printed
+  shipToAddress     String?                              // delivery address, as printed (often same as bill-to)
   buyerGstinMatched Boolean?                            // Q3: cross-check of our own GST number in the invoice
   taxableAmount     String?
   cgst              String?

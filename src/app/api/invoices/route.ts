@@ -2,24 +2,53 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 
-/** GET /api/invoices?clientId=... — list invoices for the dashboard table. */
+/**
+ * GET /api/invoices?clientId=...&status=...&date=YYYY-MM-DD — list invoices for the
+ * dashboard table, with optional status/day filters. Also returns a `summary` count
+ * per status for that day (ignoring the status filter itself), so the dashboard can
+ * show an "Imported X · Pending Y · Approved Z · Exported W" strip for the day.
+ */
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 
   const requestedClientId = req.nextUrl.searchParams.get('clientId');
-  // CLIENT_STAFF can only ever see their own client's invoices, no matter what's in the URL.
-  const clientId = session.role === 'CLIENT_STAFF' ? session.clientId : requestedClientId;
+  // CLIENT_STAFF/CLIENT_ADMIN can only ever see their own client's invoices, no matter
+  // what's in the URL.
+  const clientId = session.role !== 'SUPER_ADMIN' ? session.clientId : requestedClientId;
   if (!clientId) return NextResponse.json({ error: 'clientId is required' }, { status: 400 });
-  if (session.role === 'CLIENT_STAFF' && requestedClientId && requestedClientId !== session.clientId) {
+  if (session.role !== 'SUPER_ADMIN' && requestedClientId && requestedClientId !== session.clientId) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
 
+  const status = req.nextUrl.searchParams.get('status');
+  const date = req.nextUrl.searchParams.get('date'); // YYYY-MM-DD, local-day filter
+
+  let dateRange: { gte: Date; lt: Date } | undefined;
+  if (date) {
+    const start = new Date(`${date}T00:00:00`);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    dateRange = { gte: start, lt: end };
+  }
+
   const invoices = await prisma.invoice.findMany({
-    where: { clientId },
+    where: {
+      clientId,
+      ...(status && status !== 'ALL' ? { status: status as never } : {}),
+      ...(dateRange ? { createdAt: dateRange } : {}),
+    },
     include: { vendor: true, lineItems: true },
     orderBy: { createdAt: 'desc' },
   });
 
-  return NextResponse.json({ invoices }, { headers: { 'Cache-Control': 'no-store' } });
+  const grouped = await prisma.invoice.groupBy({
+    by: ['status'],
+    where: { clientId, ...(dateRange ? { createdAt: dateRange } : {}) },
+    _count: { _all: true },
+  });
+  const summary: Record<string, number> = {};
+  for (const g of grouped) summary[g.status] = g._count._all;
+
+  return NextResponse.json({ invoices, summary }, { headers: { 'Cache-Control': 'no-store' } });
 }

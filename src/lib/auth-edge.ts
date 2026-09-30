@@ -12,7 +12,7 @@ export interface SessionPayload {
   userId: string;
   email: string;
   name: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
   clientId: string | null;
 }
 

@@ -29,6 +29,8 @@ interface Invoice {
   invoiceDate: string | null;
   poNumber: string | null;
   vendorGstin: string | null;
+  billToAddress: string | null;
+  shipToAddress: string | null;
   buyerGstinMatched: boolean | null;
   taxableAmount: string | null;
   cgst: string | null;
@@ -52,7 +54,7 @@ interface ClientRow {
 interface SessionUser {
   name: string;
   email: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
   clientId: string | null;
   clientName: string | null;
 }
@@ -94,6 +96,11 @@ export default function Home() {
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [dragging, setDragging] = useState(false);
   const [scanQrUrl, setScanQrUrl] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [dateFilter, setDateFilter] = useState<string>(''); // '' = all dates, else YYYY-MM-DD
+  const [summary, setSummary] = useState<Record<string, number>>({});
+  const [pendingUpload, setPendingUpload] = useState<{ files: { base64: string; mimeType: string }[]; fileName: string } | null>(null);
+  const [duplicateInfo, setDuplicateInfo] = useState<{ invoiceNumber: string; status: string; totalAmount: string | null } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   /**
@@ -122,8 +129,9 @@ export default function Home() {
     if (!res.ok) return;
     const data = await res.json();
     setUser(data.user);
-    // CLIENT_STAFF is locked to their own client — no dropdown, no other client visible.
-    if (data.user?.role === 'CLIENT_STAFF' && data.user.clientId) {
+    // CLIENT_STAFF/CLIENT_ADMIN are locked to their own client — no dropdown, no other
+    // client visible.
+    if (data.user?.role !== 'SUPER_ADMIN' && data.user?.clientId) {
       setClientId(data.user.clientId);
     }
   };
@@ -135,17 +143,22 @@ export default function Home() {
     if (!clientId && data.clients?.length) setClientId(data.clients[0].id);
   };
 
-  const loadInvoices = async (cid: string) => {
+  const loadInvoices = async (cid: string, status = statusFilter, date = dateFilter) => {
     if (!cid) return;
-    const res = await fetch(`/api/invoices?clientId=${cid}`, { cache: 'no-store' });
+    const params = new URLSearchParams({ clientId: cid });
+    if (status && status !== 'ALL') params.set('status', status);
+    if (date) params.set('date', date);
+    const res = await fetch(`/api/invoices?${params.toString()}`, { cache: 'no-store' });
     const data = await res.json();
     setInvoices(data.invoices ?? []);
+    setSummary(data.summary ?? {});
   };
 
   useEffect(() => { loadSession(); }, []);
-  // Only SUPER_ADMIN sees/uses the client picker — CLIENT_STAFF's clientId comes from their session.
+  // Only SUPER_ADMIN sees/uses the client picker — CLIENT_STAFF/CLIENT_ADMIN's clientId
+  // comes from their session.
   useEffect(() => { if (user?.role === 'SUPER_ADMIN') loadClients(); }, [user]);
-  useEffect(() => { if (clientId) loadInvoices(clientId); }, [clientId]);
+  useEffect(() => { if (clientId) loadInvoices(clientId); }, [clientId, statusFilter, dateFilter]);
 
   const deleteInvoice = async (invoiceId: string) => {
     if (!window.confirm('Delete this invoice permanently? This cannot be undone.')) return;
@@ -159,6 +172,33 @@ export default function Home() {
     }
   };
 
+  const submitExtract = async (files: { base64: string; mimeType: string }[], fileName: string, confirmDuplicate = false) => {
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const res = await fetch('/api/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId, files, fileName, confirmDuplicate }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail ? `${data.error}: ${data.detail}` : (data.error ?? 'Extraction failed'));
+      // Staff sometimes scan the same invoice twice by accident — server flags it
+      // instead of silently overwriting. Hold the upload and ask before proceeding.
+      if (data.duplicate) {
+        setPendingUpload({ files, fileName });
+        setDuplicateInfo(data.existing);
+        return;
+      }
+      await loadInvoices(clientId);
+      setSelected(data.invoice);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Upload failed');
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleFiles = async (fileList: File[]) => {
     if (!clientId) { setUploadError('No client selected'); return; }
     if (fileList.length === 0) return;
@@ -167,27 +207,23 @@ export default function Home() {
       setUploadError('A PDF already contains its own pages — select it alone, not alongside other files.');
       return;
     }
-    setUploading(true);
-    setUploadError(null);
-    try {
-      const files = await Promise.all(
-        fileList.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
-      );
-      const fileName = fileList.map((f) => f.name).join(', ');
-      const res = await fetch('/api/extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientId, files, fileName }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail ? `${data.error}: ${data.detail}` : (data.error ?? 'Extraction failed'));
-      await loadInvoices(clientId);
-      setSelected(data.invoice);
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Upload failed');
-    } finally {
-      setUploading(false);
-    }
+    const files = await Promise.all(
+      fileList.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
+    );
+    const fileName = fileList.map((f) => f.name).join(', ');
+    await submitExtract(files, fileName);
+  };
+
+  const confirmDuplicateUpload = async () => {
+    if (!pendingUpload) return;
+    setDuplicateInfo(null);
+    await submitExtract(pendingUpload.files, pendingUpload.fileName, true);
+    setPendingUpload(null);
+  };
+
+  const cancelDuplicateUpload = () => {
+    setDuplicateInfo(null);
+    setPendingUpload(null);
   };
 
   const approve = async (invoiceId: string, approve: boolean) => {
@@ -233,7 +269,7 @@ export default function Home() {
       <Header
         clientName={user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.name : user?.clientName ?? undefined}
         userName={user?.name}
-        isAdmin={user?.role === 'SUPER_ADMIN'}
+        isAdmin={user?.role === 'SUPER_ADMIN' || user?.role === 'CLIENT_ADMIN'}
       />
       <div className="container">
         {user?.role === 'SUPER_ADMIN' && clients.length > 1 && (
@@ -245,6 +281,36 @@ export default function Home() {
             </select>
           </div>
         )}
+
+        <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Imported</span><div style={{ fontWeight: 700, fontSize: 18 }}>{(summary.EXTRACTED ?? 0) + (summary.PENDING_REVIEW ?? 0) + (summary.APPROVED ?? 0) + (summary.REJECTED ?? 0) + (summary.EXPORTED ?? 0)}</div></div>
+            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Yet to Approve</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.PENDING_REVIEW ?? 0}</div></div>
+            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Approved</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.APPROVED ?? 0}</div></div>
+            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Exported</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.EXPORTED ?? 0}</div></div>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="btn-outline btn btn-sm">
+              <option value="ALL">All statuses</option>
+              <option value="EXTRACTED">Extracted</option>
+              <option value="PENDING_REVIEW">Pending Review</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="EXPORTED">Exported</option>
+            </select>
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="btn-outline btn btn-sm"
+            />
+            {(statusFilter !== 'ALL' || dateFilter) && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setStatusFilter('ALL'); setDateFilter(''); }}>
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
 
         <div className="card">
           <div
@@ -301,6 +367,26 @@ export default function Home() {
               <button className="btn btn-outline" style={{ marginTop: 16 }} onClick={() => setScanQrUrl(null)}>
                 Close
               </button>
+            </div>
+          </div>
+        )}
+
+        {duplicateInfo && (
+          <div className="detail-overlay" onClick={cancelDuplicateUpload}>
+            <div className="detail-panel" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ marginTop: 0 }}>This invoice looks like a duplicate</h3>
+              <p style={{ fontSize: 14 }}>
+                Invoice <strong>{duplicateInfo.invoiceNumber}</strong> is already in the system
+                (status: {STATUS_LABEL[duplicateInfo.status] ?? duplicateInfo.status}
+                {duplicateInfo.totalAmount ? `, total ₹${duplicateInfo.totalAmount}` : ''}).
+              </p>
+              <p style={{ fontSize: 14, color: 'var(--text-muted)' }}>
+                Scan again only if this is a correction re-scan — it will replace the existing data.
+              </p>
+              <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+                <button className="btn btn-outline" style={{ flex: 1 }} onClick={cancelDuplicateUpload}>Cancel</button>
+                <button className="btn btn-primary" style={{ flex: 1 }} onClick={confirmDuplicateUpload}>Scan Again Anyway</button>
+              </div>
             </div>
           </div>
         )}
@@ -381,6 +467,8 @@ export default function Home() {
               <div><div className="field-label">Taxable</div><div className="field-value">₹{selected.taxableAmount ?? '—'}</div></div>
               <div><div className="field-label">CGST + SGST</div><div className="field-value">₹{selected.cgst ?? '0'} + ₹{selected.sgst ?? '0'}</div></div>
               <div><div className="field-label">IGST</div><div className="field-value">₹{selected.igst ?? '0'}</div></div>
+              <div><div className="field-label">Bill To</div><div className="field-value" style={{ fontSize: 13 }}>{selected.billToAddress || '—'}</div></div>
+              <div><div className="field-label">Ship To</div><div className="field-value" style={{ fontSize: 13 }}>{selected.shipToAddress || '—'}</div></div>
             </div>
 
             <h3 style={{ marginBottom: 4, fontSize: 15 }}>Line Items ({selected.lineItems.length})</h3>

@@ -6,7 +6,7 @@ import { Header, Footer } from '@/components/Chrome';
 
 interface SessionUser {
   name: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
   clientId: string | null;
   clientName: string | null;
 }
@@ -60,7 +60,7 @@ function CapturePageInner() {
       if (!res.ok) { router.push('/login'); return; }
       const data = await res.json();
       setUser(data.user);
-      if (data.user?.role === 'CLIENT_STAFF' && data.user.clientId) {
+      if (data.user?.role !== 'SUPER_ADMIN' && data.user?.clientId) {
         setClientId(data.user.clientId);
       } else if (data.user?.role === 'SUPER_ADMIN') {
         const cRes = await fetch('/api/clients', { cache: 'no-store' });
@@ -125,7 +125,9 @@ function CapturePageInner() {
     setPages((prev) => prev.filter((p) => p.id !== id));
   };
 
-  const submitInvoice = async () => {
+  const [duplicateInfo, setDuplicateInfo] = useState<{ invoiceNumber: string; status: string; totalAmount: string | null } | null>(null);
+
+  const submitInvoice = async (confirmDuplicate = false) => {
     if (!clientId) { setSubmitError('No client selected'); return; }
     if (pages.length === 0) { setSubmitError('Capture at least one page first'); return; }
     setSubmitting(true);
@@ -136,10 +138,15 @@ function CapturePageInner() {
       const res = await fetch('/api/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientId, files, fileName }),
+        body: JSON.stringify({ clientId, files, fileName, confirmDuplicate }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail ? `${data.error}: ${data.detail}` : (data.error ?? 'Extraction failed'));
+      // Same duplicate-scan guard as the desktop upload flow — ask before overwriting.
+      if (data.duplicate) {
+        setDuplicateInfo(data.existing);
+        return;
+      }
       streamRef.current?.getTracks().forEach((t) => t.stop());
       router.push('/');
     } catch (err) {
@@ -216,10 +223,31 @@ function CapturePageInner() {
 
             {submitError && <div style={{ color: 'var(--danger)', marginBottom: 12, fontSize: 14 }}>{submitError}</div>}
 
-            <button className="btn btn-secondary" style={{ width: '100%' }} disabled={submitting} onClick={submitInvoice}>
+            <button className="btn btn-secondary" style={{ width: '100%' }} disabled={submitting} onClick={() => submitInvoice(false)}>
               {submitting ? 'Processing…' : `Done — Process Invoice (${pages.length} page${pages.length > 1 ? 's' : ''})`}
             </button>
           </>
+        )}
+
+        {duplicateInfo && (
+          <div className="detail-overlay" onClick={() => setDuplicateInfo(null)}>
+            <div className="detail-panel" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ marginTop: 0 }}>This invoice looks like a duplicate</h3>
+              <p style={{ fontSize: 14 }}>
+                Invoice <strong>{duplicateInfo.invoiceNumber}</strong> is already in the system
+                (status: {duplicateInfo.status}{duplicateInfo.totalAmount ? `, total ₹${duplicateInfo.totalAmount}` : ''}).
+              </p>
+              <p style={{ fontSize: 14, color: 'var(--text-muted)' }}>
+                Scan again only if this is a correction re-scan — it will replace the existing data.
+              </p>
+              <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+                <button className="btn btn-outline" style={{ flex: 1 }} onClick={() => setDuplicateInfo(null)}>Cancel</button>
+                <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => { setDuplicateInfo(null); submitInvoice(true); }}>
+                  Scan Again Anyway
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
       <Footer />

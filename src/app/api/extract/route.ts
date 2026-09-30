@@ -20,8 +20,8 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   // CLIENT_STAFF can only ever upload against their own client, regardless of what the
   // request body claims.
-  const clientId = session.role === 'CLIENT_STAFF' ? session.clientId : body.clientId;
-  const { ownGstin, fileName } = body;
+  const clientId = session.role !== 'SUPER_ADMIN' ? session.clientId : body.clientId;
+  const { ownGstin, fileName, confirmDuplicate } = body;
   // `files`: multiple images making up ONE multi-page invoice (e.g. 3 separate photos).
   // Falls back to the older single-file shape (base64Data/mimeType) for backward compat.
   const files: { base64: string; mimeType: string }[] =
@@ -84,6 +84,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Duplicate-scan guard: staff sometimes scan the same physical invoice twice by
+    // accident. Rather than silently overwriting (or hard-blocking a genuine re-scan,
+    // e.g. correcting a bad first attempt), warn and let them confirm before replacing
+    // whatever's already on file.
+    if (existing && !confirmDuplicate) {
+      return NextResponse.json({
+        duplicate: true,
+        existing: {
+          id: existing.id,
+          invoiceNumber: existing.invoiceNumber,
+          status: existing.status,
+          totalAmount: existing.totalAmount,
+          createdAt: existing.createdAt,
+        },
+      });
+    }
+
     const sharedFields = {
       vendorId: vendor?.id,
       sourceFileName: fileName || null,
@@ -92,6 +109,8 @@ export async function POST(req: NextRequest) {
       vendorGstin: merged.vendorGstin,
       buyerGstin: merged.buyerGstin,
       buyerGstinMatched: gstinMatch,
+      billToAddress: merged.billToAddress,
+      shipToAddress: merged.shipToAddress,
       taxableAmount: merged.taxableAmount,
       cgst: merged.cgst,
       sgst: merged.sgst,

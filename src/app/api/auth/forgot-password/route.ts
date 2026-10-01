@@ -26,7 +26,13 @@ export async function POST(req: NextRequest) {
       data: { userId: user.id, token, expiresAt: new Date(Date.now() + ONE_HOUR_MS) },
     });
 
-    const resetUrl = `${req.nextUrl.origin}/reset-password?token=${token}`;
+    // req.nextUrl.origin can resolve to Railway's internal hostname rather than the
+    // public domain, which produces a reset link the browser can't reach. Prefer an
+    // explicit APP_BASE_URL (set this in Railway to your real domain), then fall back
+    // to the public-facing host Railway's edge proxy reports via x-forwarded-host.
+    const forwardedHost = req.headers.get('x-forwarded-host') ?? req.headers.get('host');
+    const baseUrl = process.env.APP_BASE_URL || (forwardedHost ? `https://${forwardedHost}` : req.nextUrl.origin);
+    const resetUrl = `${baseUrl}/reset-password?token=${token}`;
     try {
       await sendPasswordResetEmail(user.email, resetUrl);
     } catch (err) {

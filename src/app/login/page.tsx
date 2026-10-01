@@ -22,7 +22,10 @@ export default function LoginPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? 'Login failed');
-      router.push('/');
+      // SUPER_ADMIN (Trustline) has no client of its own — its home is the admin
+      // portal, not a single tenant's invoice screen. CLIENT_ADMIN/CLIENT_STAFF land
+      // on their own store's invoice dashboard as before.
+      router.push(data.user?.role === 'SUPER_ADMIN' ? '/admin' : '/');
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');

@@ -36,6 +36,13 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
+  // SUPER_ADMIN (Trustline) has no client of its own, so the root page — one tenant's
+  // invoice screen — was never a sensible landing spot and doesn't scale past one
+  // client. Its home is always the admin portal.
+  if (pathname === '/' && session.role === 'SUPER_ADMIN') {
+    return NextResponse.redirect(new URL('/admin', req.url));
+  }
+
   if (pathname.startsWith('/admin') && session.role !== 'SUPER_ADMIN' && session.role !== 'CLIENT_ADMIN') {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'Admin access required' }, { status: 403 });

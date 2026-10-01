@@ -35,46 +35,112 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--gray-bg)' }}>
-      <form onSubmit={submit} className="card" style={{ width: 340 }}>
-        <div className="logo" style={{ marginBottom: 4 }}>
-          <span className="t">T</span>
-          <span className="rest">Invoice</span>
+    <div style={{ minHeight: '100vh', display: 'flex', fontFamily: 'inherit' }}>
+      {/* Left brand panel — Trustline split-login standard (matches TAssist/TGarage etc.) */}
+      <div
+        style={{
+          flex: '0 0 42%',
+          maxWidth: 480,
+          background: 'var(--navy)',
+          color: '#fff',
+          padding: '48px 44px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+        }}
+      >
+        <div>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 2, fontWeight: 700, fontSize: 30 }}>
+            <span style={{ color: '#fff' }}>T</span>
+            <span style={{ color: 'var(--amber)' }}>Invoice</span>
+          </div>
+          <div style={{ width: 40, height: 3, background: 'var(--amber)', margin: '10px 0 10px' }} />
+          <div style={{ fontSize: 11, letterSpacing: '0.08em', color: 'rgba(255,255,255,0.65)', textTransform: 'uppercase', marginBottom: 36 }}>
+            AP Invoice Extraction
+          </div>
+
+          <div
+            style={{
+              width: 56,
+              height: 56,
+              border: '1px solid rgba(255,255,255,0.3)',
+              borderRadius: 12,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 26,
+              marginBottom: 28,
+            }}
+          >
+            🧾
+          </div>
+
+          <h1 style={{ fontSize: 28, lineHeight: 1.3, margin: '0 0 28px', fontWeight: 700 }}>
+            Scan a vendor invoice, get it entered in minutes.
+          </h1>
+
+          <div style={{ display: 'grid', gap: 14 }}>
+            {[
+              'AI-powered invoice data extraction',
+              'Item & vendor master matching',
+              'Review, approve, and export to Excel',
+            ].map((line) => (
+              <div key={line} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, color: 'rgba(255,255,255,0.9)' }}>
+                <span style={{ color: 'var(--amber)' }}>✓</span>
+                {line}
+              </div>
+            ))}
+          </div>
         </div>
-        <div className="logo-tagline" style={{ marginBottom: 24 }}>AP Invoice Extraction</div>
 
-        <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 6 }}>Email</label>
-        <input
-          type="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          style={{ width: '100%', padding: '9px 12px', borderRadius: 6, border: '1px solid var(--border)', marginBottom: 16, fontFamily: 'inherit', fontSize: 14 }}
-        />
-
-        <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 6 }}>Password</label>
-        <input
-          type="password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          style={{ width: '100%', padding: '9px 12px', borderRadius: 6, border: '1px solid var(--border)', marginBottom: 20, fontFamily: 'inherit', fontSize: 14 }}
-        />
-
-        {error && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 16 }}>{error}</div>}
-
-        <div style={{ textAlign: 'right', marginBottom: 16, marginTop: -10 }}>
-          <a href="/forgot-password" style={{ fontSize: 12, color: 'var(--muted, #777)' }}>Forgot password?</a>
+        <div>
+          <div style={{ fontSize: 10, letterSpacing: '0.08em', color: 'rgba(255,255,255,0.5)', marginBottom: 8 }}>POWERED BY</div>
+          <div style={{ display: 'inline-block', background: '#fff', borderRadius: 8, padding: '6px 10px' }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/powered-by-trustline.png" alt="Powered by Trustline" style={{ height: 32, display: 'block' }} />
+          </div>
         </div>
+      </div>
 
-        <button type="submit" disabled={loading} className="btn btn-primary" style={{ width: '100%' }}>
-          {loading ? 'Signing in…' : 'Sign in'}
-        </button>
+      {/* Right form panel */}
+      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', padding: '40px 24px' }}>
+        <form onSubmit={submit} style={{ width: '100%', maxWidth: 360 }}>
+          <h2 style={{ fontSize: 24, fontWeight: 700, margin: '0 0 4px' }}>Sign in to your account</h2>
+          <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: '0 0 28px' }}>Enter your details to continue.</p>
 
-        <p style={{ fontSize: 12, color: 'var(--muted, #777)', marginTop: 16, textAlign: 'center' }}>
-          New store? <a href="/signup">Start your subscription</a>
-        </p>
-      </form>
+          <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 6 }}>Email</label>
+          <input
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            style={{ width: '100%', padding: '11px 12px', borderRadius: 8, border: '1px solid var(--border)', marginBottom: 16, fontFamily: 'inherit', fontSize: 14 }}
+          />
+
+          <label style={{ fontSize: 13, fontWeight: 600, display: 'block', marginBottom: 6 }}>Password</label>
+          <input
+            type="password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            style={{ width: '100%', padding: '11px 12px', borderRadius: 8, border: '1px solid var(--border)', marginBottom: 20, fontFamily: 'inherit', fontSize: 14 }}
+          />
+
+          {error && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 16 }}>{error}</div>}
+
+          <button type="submit" disabled={loading} className="btn btn-primary" style={{ width: '100%', padding: '12px 0', fontSize: 15 }}>
+            {loading ? 'Signing in…' : 'Sign In'}
+          </button>
+
+          <div style={{ textAlign: 'center', marginTop: 20, fontSize: 14 }}>
+            <span style={{ color: 'var(--text-muted)' }}>New store? </span>
+            <a href="/signup" style={{ color: 'var(--navy)', fontWeight: 600 }}>Create your account</a>
+          </div>
+          <div style={{ textAlign: 'center', marginTop: 10 }}>
+            <a href="/forgot-password" style={{ fontSize: 14, color: 'var(--navy)', fontWeight: 600 }}>Forgot your password?</a>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }

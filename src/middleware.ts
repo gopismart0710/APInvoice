@@ -22,7 +22,19 @@ const BILLING_EXEMPT_PATHS = ['/billing', '/api/billing', '/api/billing/create-o
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
-  if (PUBLIC_PATHS.some((p) => pathname === p) || pathname.startsWith('/_next') || pathname.startsWith('/favicon')) {
+  // Static files under /public (logo, manifest, PWA icons, etc.) must always be
+  // servable, logged in or not — otherwise an unauthenticated page (like /login
+  // itself) requesting one gets swept into the auth check below and redirected to
+  // /login instead of getting the image, which is exactly what broke the "Powered by
+  // Trustline" logo on the login page.
+  const isStaticAsset = /\.(png|jpe?g|gif|svg|ico|webp|avif|css|js|woff2?|ttf|json|txt|map|webmanifest)$/i.test(pathname);
+
+  if (
+    isStaticAsset ||
+    PUBLIC_PATHS.some((p) => pathname === p) ||
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/favicon')
+  ) {
     return NextResponse.next();
   }
 

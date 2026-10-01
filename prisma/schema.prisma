@@ -56,11 +56,14 @@ model Payment {
   id                String        @id @default(cuid())
   clientId          String
   client            Client        @relation(fields: [clientId], references: [id])
-  razorpayOrderId   String        @unique
+  razorpayOrderId   String?       @unique // null for a manually-recorded bank transfer
   razorpayPaymentId String?
   amount            Int                               // paise
   planTier          PlanTier
   status            PaymentStatus @default(CREATED)
+  method            PaymentMethod @default(RAZORPAY)
+  referenceNote     String?                            // UTR / bank reference, for BANK_TRANSFER entries
+  recordedBy        String?                            // SUPER_ADMIN user id, for BANK_TRANSFER entries
   periodStart       DateTime?
   periodEnd         DateTime?
   createdAt         DateTime      @default(now())
@@ -70,6 +73,11 @@ enum PaymentStatus {
   CREATED
   PAID
   FAILED
+}
+
+enum PaymentMethod {
+  RAZORPAY
+  BANK_TRANSFER // client paid directly via RTGS/NEFT/IMPS; SUPER_ADMIN records it manually
 }
 
 // Trustline-side super admin (manages all clients/config) or a retailer's own staff

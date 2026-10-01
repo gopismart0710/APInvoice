@@ -25,7 +25,7 @@ interface BillingInfo {
   price: number;
   planPrices: Record<'STANDARD' | 'PREMIUM', number>;
   invoicesThisPeriod: number;
-  payments: { id: string; amount: number; status: string; createdAt: string; periodEnd: string | null }[];
+  payments: { id: string; amount: number; status: string; method?: string; createdAt: string; periodEnd: string | null }[];
 }
 
 function daysLeft(iso: string | null): number {
@@ -214,6 +214,7 @@ export default function BillingPage() {
                         <td style={{ padding: '4px 0' }}>{new Date(p.createdAt).toLocaleDateString()}</td>
                         <td>₹{(p.amount / 100).toFixed(0)}</td>
                         <td>{p.status}</td>
+                        <td style={{ color: '#888' }}>{p.method === 'BANK_TRANSFER' ? 'Bank transfer' : 'Razorpay'}</td>
                       </tr>
                     ))}
                   </tbody>

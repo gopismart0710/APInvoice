@@ -23,7 +23,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   // Subscription overrides — SUPER_ADMIN only, for manual account management (e.g. a
   // client who paid outside Razorpay, a comped account, or a support override).
   if (body.planTier && ['STANDARD', 'PREMIUM'].includes(body.planTier)) data.planTier = body.planTier;
-  if (body.status && ['PENDING_PAYMENT', 'ACTIVE', 'SUSPENDED'].includes(body.status)) data.status = body.status;
+  if (body.status && ['TRIAL', 'GRACE_PERIOD', 'PENDING_PAYMENT', 'ACTIVE', 'SUSPENDED'].includes(body.status)) data.status = body.status;
   if (body.invoiceLimit === null || typeof body.invoiceLimit === 'number') data.invoiceLimit = body.invoiceLimit;
   if (body.extendDays && typeof body.extendDays === 'number') {
     const current = await prisma.client.findUnique({ where: { id: params.id } });

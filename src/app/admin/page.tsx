@@ -98,6 +98,11 @@ export default function AdminPage() {
 
   const [newUser, setNewUser] = useState({ email: '', password: '', name: '', role: 'CLIENT_STAFF', clientId: '' });
   const [creatingUser, setCreatingUser] = useState(false);
+
+  // "Record bank transfer" form — a client who paid Trustline directly via RTGS/NEFT
+  // instead of through Razorpay, activated by hand from the Plan tab.
+  const [manualPayment, setManualPayment] = useState({ planTier: 'STANDARD', amountRupees: '', periodDays: '30', referenceNote: '' });
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editUser, setEditUser] = useState({ name: '', email: '', password: '' });
   const [savingUser, setSavingUser] = useState(false);
@@ -159,6 +164,33 @@ export default function AdminPage() {
     }
     await load();
     setSavingClientId(null);
+  };
+
+  const recordManualPayment = async (clientId: string) => {
+    if (!manualPayment.amountRupees || Number(manualPayment.amountRupees) <= 0) {
+      setError('Enter the amount received (in rupees) first');
+      return;
+    }
+    setRecordingPayment(true);
+    setError(null);
+    const res = await fetch(`/api/admin/clients/${clientId}/manual-payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        planTier: manualPayment.planTier,
+        amountRupees: Number(manualPayment.amountRupees),
+        periodDays: Number(manualPayment.periodDays) || 30,
+        referenceNote: manualPayment.referenceNote,
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? 'Could not record payment');
+    } else {
+      setManualPayment({ planTier: 'STANDARD', amountRupees: '', periodDays: '30', referenceNote: '' });
+      await load();
+    }
+    setRecordingPayment(false);
   };
 
   const toggleSuspend = (c: ClientRow) => {
@@ -537,6 +569,53 @@ export default function AdminPage() {
                             </button>
                           </div>
                         </LabeledRow>
+
+                        <div style={{ marginTop: 10, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+                          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Record a bank transfer (RTGS/NEFT)</div>
+                          <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 10px' }}>
+                            For a client who paid Trustline directly instead of through Razorpay. This activates them immediately —
+                            same as a Razorpay payment would.
+                          </p>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 8 }}>
+                            <select
+                              value={manualPayment.planTier}
+                              onChange={(e) => setManualPayment({ ...manualPayment, planTier: e.target.value })}
+                              className="btn btn-outline btn-sm"
+                            >
+                              <option value="STANDARD">Standard</option>
+                              <option value="PREMIUM">Premium</option>
+                            </select>
+                            <input
+                              type="number"
+                              min="1"
+                              placeholder="Amount received (₹)"
+                              value={manualPayment.amountRupees}
+                              onChange={(e) => setManualPayment({ ...manualPayment, amountRupees: e.target.value })}
+                              style={inputSm}
+                            />
+                            <input
+                              type="number"
+                              min="1"
+                              placeholder="Period (days)"
+                              value={manualPayment.periodDays}
+                              onChange={(e) => setManualPayment({ ...manualPayment, periodDays: e.target.value })}
+                              style={inputSm}
+                            />
+                            <input
+                              placeholder="UTR / reference no. (optional)"
+                              value={manualPayment.referenceNote}
+                              onChange={(e) => setManualPayment({ ...manualPayment, referenceNote: e.target.value })}
+                              style={inputSm}
+                            />
+                          </div>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            disabled={recordingPayment}
+                            onClick={() => recordManualPayment(selectedClient.id)}
+                          >
+                            {recordingPayment ? 'Recording…' : 'Record payment & activate'}
+                          </button>
+                        </div>
                       </div>
                     )}
 

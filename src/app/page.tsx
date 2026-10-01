@@ -282,36 +282,6 @@ export default function Home() {
           </div>
         )}
 
-        <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Imported</span><div style={{ fontWeight: 700, fontSize: 18 }}>{(summary.EXTRACTED ?? 0) + (summary.PENDING_REVIEW ?? 0) + (summary.APPROVED ?? 0) + (summary.REJECTED ?? 0) + (summary.EXPORTED ?? 0)}</div></div>
-            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Yet to Approve</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.PENDING_REVIEW ?? 0}</div></div>
-            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Approved</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.APPROVED ?? 0}</div></div>
-            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Exported</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.EXPORTED ?? 0}</div></div>
-          </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="btn-outline btn btn-sm">
-              <option value="ALL">All statuses</option>
-              <option value="EXTRACTED">Extracted</option>
-              <option value="PENDING_REVIEW">Pending Review</option>
-              <option value="APPROVED">Approved</option>
-              <option value="REJECTED">Rejected</option>
-              <option value="EXPORTED">Exported</option>
-            </select>
-            <input
-              type="date"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              className="btn-outline btn btn-sm"
-            />
-            {(statusFilter !== 'ALL' || dateFilter) && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setStatusFilter('ALL'); setDateFilter(''); }}>
-                Clear
-              </button>
-            )}
-          </div>
-        </div>
-
         <div className="card">
           <div
             className={`upload-zone${dragging ? ' dragging' : ''}`}
@@ -348,6 +318,36 @@ export default function Home() {
             <button type="button" className="btn btn-outline btn-sm" onClick={openScanFlow}>
               📷 Or scan with camera instead
             </button>
+          </div>
+        </div>
+
+        <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
+            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Imported</span><div style={{ fontWeight: 700, fontSize: 18 }}>{(summary.EXTRACTED ?? 0) + (summary.PENDING_REVIEW ?? 0) + (summary.APPROVED ?? 0) + (summary.REJECTED ?? 0) + (summary.EXPORTED ?? 0)}</div></div>
+            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Yet to Approve</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.PENDING_REVIEW ?? 0}</div></div>
+            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Approved</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.APPROVED ?? 0}</div></div>
+            <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Exported</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.EXPORTED ?? 0}</div></div>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="btn-outline btn btn-sm">
+              <option value="ALL">All statuses</option>
+              <option value="EXTRACTED">Extracted</option>
+              <option value="PENDING_REVIEW">Pending Review</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="EXPORTED">Exported</option>
+            </select>
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              className="btn-outline btn btn-sm"
+            />
+            {(statusFilter !== 'ALL' || dateFilter) && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => { setStatusFilter('ALL'); setDateFilter(''); }}>
+                Clear
+              </button>
+            )}
           </div>
         </div>
 

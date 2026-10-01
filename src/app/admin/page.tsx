@@ -259,7 +259,7 @@ export default function AdminPage() {
     <>
       <Header userName={me?.name ?? 'Admin'} isAdmin />
       <div className="container">
-        <a href="/" style={{ fontSize: 13, color: 'var(--text-muted)', textDecoration: 'none' }}>&larr; Back to dashboard</a>
+        <a href="/" style={{ fontSize: 13, color: 'var(--text-muted)', textDecoration: 'none' }}>&larr; Back to TInvoice</a>
         {error && <div style={{ color: 'var(--danger)', margin: '16px 0', fontSize: 14 }}>{error}</div>}
 
         {isSuperAdmin && (

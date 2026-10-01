@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Script from 'next/script';
+import { Header, Footer } from '@/components/Chrome';
 
 declare global {
   interface Window {
@@ -18,6 +19,7 @@ interface BillingInfo {
 
 export default function BillingPage() {
   const [info, setInfo] = useState<BillingInfo | null>(null);
+  const [me, setMe] = useState<{ name: string } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -26,6 +28,10 @@ export default function BillingPage() {
       .then((r) => r.json())
       .then((d) => setInfo(d))
       .catch(() => setError('Could not load billing info'));
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d?.user && setMe(d.user))
+      .catch(() => {});
   }, []);
 
   async function pay() {
@@ -78,9 +84,15 @@ export default function BillingPage() {
 
   return (
     <>
+      <Header userName={me?.name ?? 'Account'} />
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       <div style={{ maxWidth: 480, margin: '40px auto', padding: '0 20px', fontFamily: 'system-ui, sans-serif' }}>
         <h1 style={{ fontSize: 22 }}>Billing</h1>
+        {info?.client.status === 'ACTIVE' && (
+          <p style={{ marginTop: -8, marginBottom: 16 }}>
+            <a href="/" style={{ fontSize: 13 }}>&larr; Back to dashboard</a>
+          </p>
+        )}
         {!info && !error && <p>Loading…</p>}
         {error && <p style={{ color: '#b00020' }}>{error}</p>}
         {info && (
@@ -129,6 +141,7 @@ export default function BillingPage() {
           </div>
         )}
       </div>
+      <Footer />
     </>
   );
 }

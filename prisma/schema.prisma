@@ -21,11 +21,13 @@ model Client {
 
   // --- Subscription / billing (self-signup, Razorpay-backed) ---
   planTier          PlanTier      @default(STANDARD)
-  status            ClientStatus  @default(PENDING_PAYMENT) // PENDING_PAYMENT until first payment verified
+  status            ClientStatus  @default(TRIAL)      // TRIAL at signup; ACTIVE once paid
   invoiceLimit      Int?                              // per billing period; null = unlimited (Premium)
   billingEmail      String?
   billingPhone      String?
   currentPeriodEnd  DateTime?                          // null until first payment; null-and-ACTIVE never happens
+  trialEndsAt       DateTime?                          // 7 days from signup; null once a paid period has started
+  graceEndsAt       DateTime?                          // set once the trial lapses: trialEndsAt + 15 days, read-only access until then
   razorpayCustomerId String?
 
   vendors           Vendor[]
@@ -41,9 +43,11 @@ enum PlanTier {
 }
 
 enum ClientStatus {
-  PENDING_PAYMENT // signed up, never completed a payment — locked out except /billing
+  TRIAL           // 7-day free trial, full Standard-plan access — default at signup
+  GRACE_PERIOD    // trial lapsed without payment — 15-day read-only window (view/export only, no new uploads)
+  PENDING_PAYMENT // grace period also lapsed (or manually created pending) — locked out except /billing
   ACTIVE          // paid and within currentPeriodEnd
-  SUSPENDED       // manually suspended by SUPER_ADMIN, or period lapsed without renewal
+  SUSPENDED       // manually suspended by SUPER_ADMIN, or a paid period lapsed without renewal
 }
 
 // One Razorpay order per signup/renewal attempt. CREATED until the client completes

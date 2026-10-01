@@ -35,9 +35,20 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', fontFamily: 'inherit' }}>
+    <div className="login-shell" style={{ minHeight: '100vh', display: 'flex', fontFamily: 'inherit' }}>
+      {/* Below 760px wide, stack the two panels instead of running the form off-screen to
+          the right with no way to scroll to it (reported: login unreachable on mobile). */}
+      <style>{`
+        @media (max-width: 760px) {
+          .login-shell { flex-direction: column; }
+          .login-left { flex: none !important; max-width: 100% !important; padding: 32px 24px !important; }
+          .login-left-bullets { display: none !important; }
+          .login-right { padding: 32px 24px !important; }
+        }
+      `}</style>
       {/* Left brand panel — Trustline split-login standard (matches TAssist/TGarage etc.) */}
       <div
+        className="login-left"
         style={{
           flex: '0 0 42%',
           maxWidth: 480,
@@ -79,7 +90,7 @@ export default function LoginPage() {
             Scan a vendor invoice, get it entered in minutes.
           </h1>
 
-          <div style={{ display: 'grid', gap: 14 }}>
+          <div className="login-left-bullets" style={{ display: 'grid', gap: 14 }}>
             {[
               'AI-powered invoice data extraction',
               'Item & vendor master matching',
@@ -103,7 +114,7 @@ export default function LoginPage() {
       </div>
 
       {/* Right form panel */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', padding: '40px 24px' }}>
+      <div className="login-right" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', padding: '40px 24px' }}>
         <form onSubmit={submit} style={{ width: '100%', maxWidth: 360 }}>
           <h2 style={{ fontSize: 24, fontWeight: 700, margin: '0 0 4px' }}>Sign in to your account</h2>
           <p style={{ fontSize: 14, color: 'var(--text-muted)', margin: '0 0 28px' }}>Enter your details to continue.</p>

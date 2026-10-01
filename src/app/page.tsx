@@ -58,6 +58,14 @@ interface SessionUser {
   role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
   clientId: string | null;
   clientName: string | null;
+  clientStatus?: string;
+  trialEndsAt?: string | null;
+  graceEndsAt?: string | null;
+}
+
+function daysLeft(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -280,6 +288,18 @@ export default function Home() {
         isAdmin={user?.role === 'SUPER_ADMIN' || user?.role === 'CLIENT_ADMIN'}
       />
       <div className="container">
+        {user?.clientStatus === 'TRIAL' && (
+          <div style={{ background: '#eef5ff', border: '1px solid #bcd6f5', borderRadius: 8, padding: '10px 14px', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Free trial — {daysLeft(user.trialEndsAt)} day{daysLeft(user.trialEndsAt) === 1 ? '' : 's'} left, full access.</span>
+            <a href="/billing" style={{ fontWeight: 600 }}>Subscribe &rarr;</a>
+          </div>
+        )}
+        {user?.clientStatus === 'GRACE_PERIOD' && (
+          <div style={{ background: '#fff6e5', border: '1px solid #f1d59b', borderRadius: 8, padding: '10px 14px', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Trial ended — read-only for {daysLeft(user.graceEndsAt)} more day{daysLeft(user.graceEndsAt) === 1 ? '' : 's'}. Subscribe to keep uploading.</span>
+            <a href="/billing" style={{ fontWeight: 600 }}>Subscribe &rarr;</a>
+          </div>
+        )}
         {user?.role === 'SUPER_ADMIN' && clients.length > 1 && (
           <div style={{ marginBottom: 16 }}>
             <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="btn-outline btn">

@@ -8,6 +8,17 @@ export const PLAN_PRICES: Record<'STANDARD' | 'PREMIUM', number> = {
   PREMIUM: 4999,
 };
 
+// GST on SaaS subscriptions in India — added on top of the sticker price above, and
+// charged as one GST-inclusive total (no separate breakup shown at checkout). Change
+// the rate here if it ever moves; every amount actually charged via Razorpay (signup,
+// create-order) and every price shown on /billing and /signup derives from this.
+export const GST_RATE = 0.18;
+
+export const PLAN_PRICES_WITH_GST: Record<'STANDARD' | 'PREMIUM', number> = {
+  STANDARD: Math.round(PLAN_PRICES.STANDARD * (1 + GST_RATE)),
+  PREMIUM: Math.round(PLAN_PRICES.PREMIUM * (1 + GST_RATE)),
+};
+
 export const PLAN_INVOICE_LIMIT: Record<'STANDARD' | 'PREMIUM', number | null> = {
   STANDARD: 200,
   PREMIUM: null, // unlimited

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySessionToken, SESSION_COOKIE } from '@/lib/auth-edge';
+import { computeAccessLevel } from '@/lib/subscription';
 
 // Everything requires a logged-in session except the login page itself, the auth API,
 // and Next.js internals/static assets. /admin additionally requires SUPER_ADMIN — see
@@ -50,15 +51,24 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL('/', req.url));
   }
 
-  // Non-SUPER_ADMIN sessions whose client isn't ACTIVE (never paid, or lapsed) are
-  // locked to the billing page — everything else bounces them there.
-  if (session.role !== 'SUPER_ADMIN' && session.clientStatus && session.clientStatus !== 'ACTIVE') {
-    const exempt = BILLING_EXEMPT_PATHS.some((p) => pathname === p || pathname.startsWith(p + '/'));
-    if (!exempt) {
-      if (pathname.startsWith('/api/')) {
-        return NextResponse.json({ error: 'Subscription inactive. Visit /billing to activate.' }, { status: 402 });
+  // Non-SUPER_ADMIN sessions get locked to the billing page only once access is fully
+  // LOCKED (trial AND its 15-day grace window both lapsed, or PENDING_PAYMENT/SUSPENDED).
+  // ACTIVE and TRIAL are FULL access; a lapsed-trial GRACE client still gets normal page
+  // access here — the upload endpoint itself is what blocks new invoices during GRACE.
+  if (session.role !== 'SUPER_ADMIN' && session.clientStatus) {
+    const access = computeAccessLevel({
+      status: session.clientStatus,
+      trialEndsAt: session.trialEndsAt ?? null,
+      graceEndsAt: session.graceEndsAt ?? null,
+    });
+    if (access === 'LOCKED') {
+      const exempt = BILLING_EXEMPT_PATHS.some((p) => pathname === p || pathname.startsWith(p + '/'));
+      if (!exempt) {
+        if (pathname.startsWith('/api/')) {
+          return NextResponse.json({ error: 'Subscription inactive. Visit /billing to activate.' }, { status: 402 });
+        }
+        return NextResponse.redirect(new URL('/billing', req.url));
       }
-      return NextResponse.redirect(new URL('/billing', req.url));
     }
   }
 

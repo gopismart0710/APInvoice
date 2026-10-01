@@ -12,10 +12,25 @@ declare global {
 }
 
 interface BillingInfo {
-  client: { name: string; planTier: string; status: string; invoiceLimit: number | null; currentPeriodEnd: string | null };
+  client: {
+    name: string;
+    planTier: 'STANDARD' | 'PREMIUM';
+    status: string;
+    invoiceLimit: number | null;
+    currentPeriodEnd: string | null;
+    trialEndsAt: string | null;
+    graceEndsAt: string | null;
+  };
+  access: 'FULL' | 'GRACE' | 'LOCKED';
   price: number;
+  planPrices: Record<'STANDARD' | 'PREMIUM', number>;
   invoicesThisPeriod: number;
   payments: { id: string; amount: number; status: string; createdAt: string; periodEnd: string | null }[];
+}
+
+function daysLeft(iso: string | null): number {
+  if (!iso) return 0;
+  return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
 }
 
 export default function BillingPage() {
@@ -23,6 +38,7 @@ export default function BillingPage() {
   const [me, setMe] = useState<{ name: string; email?: string; role?: string; clientId?: string | null; clientName?: string | null } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [chosenPlan, setChosenPlan] = useState<'STANDARD' | 'PREMIUM' | null>(null);
 
   useEffect(() => {
     fetch('/api/billing', { cache: 'no-store' })
@@ -35,11 +51,15 @@ export default function BillingPage() {
       .catch(() => {});
   }, []);
 
-  async function pay() {
+  async function pay(planTier?: 'STANDARD' | 'PREMIUM') {
     setError('');
     setLoading(true);
     try {
-      const res = await fetch('/api/billing/create-order', { method: 'POST' });
+      const res = await fetch('/api/billing/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planTier }),
+      });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Could not start payment');
@@ -109,23 +129,77 @@ export default function BillingPage() {
             <Row label="Plan" value={info.client.planTier} />
             <Row label="Status" value={info.client.status.replace('_', ' ')} />
             <Row label="Invoices used this period" value={`${info.invoicesThisPeriod}${info.client.invoiceLimit ? ` / ${info.client.invoiceLimit}` : ' (unlimited)'}`} />
-            <Row label="Renews / expires" value={info.client.currentPeriodEnd ? new Date(info.client.currentPeriodEnd).toLocaleDateString() : '—'} />
+            {info.client.status === 'ACTIVE' && (
+              <Row label="Renews / expires" value={info.client.currentPeriodEnd ? new Date(info.client.currentPeriodEnd).toLocaleDateString() : '—'} />
+            )}
+
+            {info.client.status === 'TRIAL' && (
+              <div style={{ marginTop: 10, padding: 14, background: '#eef5ff', borderRadius: 8, border: '1px solid #bcd6f5' }}>
+                <p style={{ margin: 0, fontSize: 13 }}>
+                  You're on a free trial — <strong>{daysLeft(info.client.trialEndsAt)} day{daysLeft(info.client.trialEndsAt) === 1 ? '' : 's'} left</strong>, full access.
+                  Subscribe anytime below to keep uploading after it ends.
+                </p>
+              </div>
+            )}
+
+            {info.client.status === 'GRACE_PERIOD' && (
+              <div style={{ marginTop: 10, padding: 14, background: '#fff6e5', borderRadius: 8, border: '1px solid #f1d59b' }}>
+                <p style={{ margin: 0, fontSize: 13 }}>
+                  Your trial has ended. You can still view and export existing invoices for{' '}
+                  <strong>{daysLeft(info.client.graceEndsAt)} more day{daysLeft(info.client.graceEndsAt) === 1 ? '' : 's'}</strong>, but new uploads are
+                  paused until you subscribe.
+                </p>
+              </div>
+            )}
+
+            {info.client.status === 'PENDING_PAYMENT' && (
+              <div style={{ marginTop: 10, padding: 14, background: '#fdeaea', borderRadius: 8, border: '1px solid #f0bcbc' }}>
+                <p style={{ margin: 0, fontSize: 13 }}>Your trial and grace period have ended. Subscribe to a plan to regain access.</p>
+              </div>
+            )}
+
+            {info.client.status === 'SUSPENDED' && (
+              <div style={{ marginTop: 10, padding: 14, background: '#fdeaea', borderRadius: 8, border: '1px solid #f0bcbc' }}>
+                <p style={{ margin: 0, fontSize: 13 }}>Your subscription has lapsed. Renew to regain access.</p>
+              </div>
+            )}
 
             {info.client.status !== 'ACTIVE' && (
-              <div style={{ marginTop: 10, padding: 14, background: '#fff6e5', borderRadius: 8, border: '1px solid #f1d59b' }}>
-                <p style={{ margin: '0 0 10px', fontSize: 13 }}>
-                  {info.client.status === 'PENDING_PAYMENT'
-                    ? 'Your account is created but not yet active. Complete payment to start using TInvoice.'
-                    : 'Your subscription has lapsed. Renew to regain access.'}
-                </p>
-                <button onClick={pay} disabled={loading} style={{ padding: '10px 16px', borderRadius: 8, background: '#0b2545', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}>
-                  {loading ? 'Processing…' : `Pay ₹${info.price} now`}
+              <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
+                <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Choose a plan to subscribe</p>
+                <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+                  {(['STANDARD', 'PREMIUM'] as const).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setChosenPlan(tier)}
+                      style={{
+                        flex: 1,
+                        textAlign: 'left',
+                        padding: 10,
+                        borderRadius: 8,
+                        border: (chosenPlan ?? info.client.planTier) === tier ? '2px solid #0b2545' : '1px solid #ddd',
+                        background: (chosenPlan ?? info.client.planTier) === tier ? '#f2f6fb' : '#fff',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{tier}</div>
+                      <div style={{ fontSize: 15, fontWeight: 700 }}>₹{info.planPrices[tier]}<span style={{ fontSize: 11, fontWeight: 400 }}>/mo</span></div>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  onClick={() => pay(chosenPlan ?? info.client.planTier)}
+                  disabled={loading}
+                  style={{ padding: '10px 16px', borderRadius: 8, background: '#0b2545', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  {loading ? 'Processing…' : `Pay ₹${info.planPrices[chosenPlan ?? info.client.planTier]} & subscribe`}
                 </button>
               </div>
             )}
 
             {info.client.status === 'ACTIVE' && (
-              <button onClick={pay} disabled={loading} style={{ marginTop: 10, padding: '10px 16px', borderRadius: 8, background: '#fff', color: '#0b2545', border: '1px solid #0b2545', fontWeight: 600, cursor: 'pointer' }}>
+              <button onClick={() => pay(info.client.planTier)} disabled={loading} style={{ marginTop: 10, padding: '10px 16px', borderRadius: 8, background: '#fff', color: '#0b2545', border: '1px solid #0b2545', fontWeight: 600, cursor: 'pointer' }}>
                 {loading ? 'Processing…' : `Renew early — pay ₹${info.price}`}
               </button>
             )}

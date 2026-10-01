@@ -1,21 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { hashPassword } from '@/lib/auth';
-import { getRazorpay, PLAN_PRICES, PLAN_INVOICE_LIMIT } from '@/lib/razorpay';
+import { hashPassword, createSessionCookie, SESSION_COOKIE } from '@/lib/auth';
+import { PLAN_INVOICE_LIMIT } from '@/lib/razorpay';
+import { TRIAL_DAYS, DAY_MS } from '@/lib/subscription';
 
 /**
  * POST /api/signup
  * body: { companyName, adminName, email, phone, password, planTier }
  *
- * Public (no session). Creates the Client (status PENDING_PAYMENT) + a CLIENT_ADMIN
- * user for them, then opens a Razorpay order for the chosen plan's price. The client
- * only becomes ACTIVE once /api/signup/verify confirms the payment signature.
+ * Public (no session). Creates the Client + a CLIENT_ADMIN user with a 7-day free
+ * TRIAL — no payment required up front. planTier is just the plan they'll be billed for
+ * once they choose to subscribe (from /billing); during the trial they get full Standard
+ * features regardless. Logs the new admin straight in, same as a normal login.
  */
 export async function POST(req: NextRequest) {
   const { companyName, adminName, email, phone, password, planTier } = await req.json();
 
-  if (!companyName || !adminName || !email || !password) {
-    return NextResponse.json({ error: 'Company name, your name, email and password are required' }, { status: 400 });
+  if (!companyName || !adminName || !email || !phone || !password) {
+    return NextResponse.json(
+      { error: 'Company name, your name, email, phone and password are required' },
+      { status: 400 },
+    );
   }
   const plan = planTier === 'PREMIUM' ? 'PREMIUM' : 'STANDARD';
   const normalizedEmail = String(email).toLowerCase().trim();
@@ -26,15 +31,17 @@ export async function POST(req: NextRequest) {
   }
 
   const passwordHash = await hashPassword(password);
+  const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * DAY_MS);
 
   const client = await prisma.client.create({
     data: {
       name: companyName,
-      status: 'PENDING_PAYMENT',
+      status: 'TRIAL',
       planTier: plan,
       invoiceLimit: PLAN_INVOICE_LIMIT[plan],
       billingEmail: normalizedEmail,
-      billingPhone: phone || null,
+      billingPhone: String(phone).trim(),
+      trialEndsAt,
       users: {
         create: {
           email: normalizedEmail,
@@ -46,39 +53,34 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  const amountPaise = PLAN_PRICES[plan] * 100;
-
-  try {
-    const razorpay = getRazorpay();
-    const order = await razorpay.orders.create({
-      amount: amountPaise,
-      currency: 'INR',
-      receipt: `signup_${client.id}`,
-      notes: { clientId: client.id, planTier: plan, kind: 'signup' },
-    });
-
-    await prisma.payment.create({
-      data: {
-        clientId: client.id,
-        razorpayOrderId: order.id,
-        amount: amountPaise,
-        planTier: plan,
-        status: 'CREATED',
-      },
-    });
-
-    return NextResponse.json({
-      clientId: client.id,
-      orderId: order.id,
-      amount: amountPaise,
-      currency: 'INR',
-      keyId: process.env.RAZORPAY_KEY_ID,
-      companyName,
-      email: normalizedEmail,
-      phone: phone || '',
-    });
-  } catch (err) {
-    console.error('[signup] razorpay order failed', err);
-    return NextResponse.json({ error: 'Could not start payment. Please try again.' }, { status: 500 });
+  const user = await prisma.user.findFirst({ where: { clientId: client.id, role: 'CLIENT_ADMIN' } });
+  if (!user) {
+    // Should be unreachable — the user was just created in the same write above.
+    return NextResponse.json({ error: 'Account created but could not sign you in. Please log in.' }, { status: 500 });
   }
+
+  const token = await createSessionCookie({
+    userId: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    clientId: user.clientId,
+    clientStatus: 'TRIAL',
+    trialEndsAt: trialEndsAt.toISOString(),
+    graceEndsAt: null,
+  });
+
+  const res = NextResponse.json({
+    ok: true,
+    trialEndsAt: trialEndsAt.toISOString(),
+    user: { name: user.name, email: user.email, role: user.role, clientId: user.clientId },
+  });
+  res.cookies.set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  return res;
 }

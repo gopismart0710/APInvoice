@@ -14,10 +14,13 @@ export interface SessionPayload {
   name: string;
   role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
   clientId: string | null;
-  // Snapshot of Client.status at login time, used by middleware for a fast redirect to
-  // /billing without an Edge-runtime DB call. Route handlers that gate on subscription
-  // state (e.g. /api/extract) re-check the live value in Postgres — this is UX only.
-  clientStatus?: 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
+  // Snapshot of Client subscription fields at login time, used by middleware for a fast
+  // redirect to /billing without an Edge-runtime DB call (via computeAccessLevel in
+  // subscription.ts). Route handlers that gate on subscription state (e.g. /api/extract)
+  // re-check the live value in Postgres — this is UX only.
+  clientStatus?: 'TRIAL' | 'GRACE_PERIOD' | 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
+  trialEndsAt?: string | null;
+  graceEndsAt?: string | null;
 }
 
 export async function createSessionCookie(payload: SessionPayload): Promise<string> {

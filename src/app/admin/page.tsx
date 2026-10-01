@@ -10,9 +10,11 @@ interface ClientRow {
   outputMode: 'EXCEL' | 'ERP' | 'BOTH';
   erpType: string | null;
   planTier: 'STANDARD' | 'PREMIUM';
-  status: 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
+  status: 'TRIAL' | 'GRACE_PERIOD' | 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
   invoiceLimit: number | null;
   currentPeriodEnd: string | null;
+  trialEndsAt: string | null;
+  graceEndsAt: string | null;
 }
 
 interface UserRow {
@@ -37,6 +39,8 @@ const ROLE_LABEL: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
+  TRIAL: 'Free trial',
+  GRACE_PERIOD: 'Grace period (read-only)',
   PENDING_PAYMENT: 'Pending payment',
   ACTIVE: 'Active',
   SUSPENDED: 'Suspended',
@@ -54,9 +58,19 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-function expiryLabel(currentPeriodEnd: string | null): { text: string; color: string } {
-  if (!currentPeriodEnd) return { text: 'No end date set', color: 'var(--text-muted)' };
-  const end = new Date(currentPeriodEnd);
+function expiryLabel(c: ClientRow): { text: string; color: string } {
+  if (c.status === 'TRIAL') {
+    if (!c.trialEndsAt) return { text: 'Trial — no end date set', color: 'var(--text-muted)' };
+    const days = Math.ceil((new Date(c.trialEndsAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000));
+    return { text: `Trial ends in ${Math.max(days, 0)}d`, color: days <= 2 ? '#b58105' : 'var(--text-muted)' };
+  }
+  if (c.status === 'GRACE_PERIOD') {
+    if (!c.graceEndsAt) return { text: 'Grace period', color: '#b58105' };
+    const days = Math.ceil((new Date(c.graceEndsAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000));
+    return { text: `Read-only — locks in ${Math.max(days, 0)}d`, color: '#b58105' };
+  }
+  if (!c.currentPeriodEnd) return { text: 'No end date set', color: 'var(--text-muted)' };
+  const end = new Date(c.currentPeriodEnd);
   const days = Math.ceil((end.getTime() - Date.now()) / (24 * 60 * 60 * 1000));
   if (days < 0) return { text: `Expired ${Math.abs(days)}d ago`, color: 'var(--danger)' };
   if (days === 0) return { text: 'Expires today', color: 'var(--danger)' };
@@ -293,6 +307,8 @@ export default function AdminPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, maxWidth: 900 }}>
             <StatCard label="Total Clients" value={stats?.totalClients ?? '—'} />
             <StatCard label="Active" value={stats?.statusCounts.ACTIVE ?? '—'} color="var(--success, #1a7f37)" />
+            <StatCard label="On Trial" value={stats?.statusCounts.TRIAL ?? '—'} color="#2563eb" />
+            <StatCard label="Grace Period" value={stats?.statusCounts.GRACE_PERIOD ?? '—'} color="#b58105" />
             <StatCard label="Pending Payment" value={stats?.statusCounts.PENDING_PAYMENT ?? '—'} color="#b58105" />
             <StatCard label="Suspended" value={stats?.statusCounts.SUSPENDED ?? '—'} color="var(--danger)" />
             <StatCard label="Standard Plan" value={stats?.planCounts.STANDARD ?? '—'} />
@@ -335,7 +351,7 @@ export default function AdminPage() {
                 )}
 
                 {clients.map((c) => {
-                  const expiry = expiryLabel(c.currentPeriodEnd);
+                  const expiry = expiryLabel(c);
                   const selected = c.id === selectedClientId;
                   return (
                     <div
@@ -492,6 +508,8 @@ export default function AdminPage() {
                             onChange={(e) => updateClient(selectedClient.id, { status: e.target.value })}
                             className="btn btn-outline btn-sm"
                           >
+                            <option value="TRIAL">Free trial</option>
+                            <option value="GRACE_PERIOD">Grace period (read-only)</option>
                             <option value="PENDING_PAYMENT">Pending payment</option>
                             <option value="ACTIVE">Active</option>
                             <option value="SUSPENDED">Suspended</option>
@@ -511,7 +529,7 @@ export default function AdminPage() {
                         </LabeledRow>
                         <LabeledRow label="Period ends">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <span style={{ color: expiryLabel(selectedClient.currentPeriodEnd).color, fontSize: 13 }}>
+                            <span style={{ color: expiryLabel(selectedClient).color, fontSize: 13 }}>
                               {selectedClient.currentPeriodEnd ? new Date(selectedClient.currentPeriodEnd).toLocaleDateString() : '—'}
                             </span>
                             <button className="btn btn-outline btn-sm" disabled={savingClientId === selectedClient.id} onClick={() => extendClient(selectedClient.id, 30)}>

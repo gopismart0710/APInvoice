@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { syncClientLifecycle } from '@/lib/subscription-server';
 
 // This endpoint answers "who is logged in right now" from the request's cookie — it
 // must NEVER be cached by the browser. Without this header, a browser can (and, per a
@@ -16,10 +17,20 @@ export async function GET() {
   // Look up the client's current name fresh (not from the JWT) so a rename is reflected
   // without waiting for the staff member's session to expire.
   let clientName: string | null = null;
+  let clientStatus = session.clientStatus;
+  let trialEndsAt = session.trialEndsAt ?? null;
+  let graceEndsAt = session.graceEndsAt ?? null;
   if (session.clientId) {
-    const client = await prisma.client.findUnique({ where: { id: session.clientId } });
+    let client = await prisma.client.findUnique({ where: { id: session.clientId } });
+    if (client) client = await syncClientLifecycle(client);
     clientName = client?.name ?? null;
+    clientStatus = (client?.status as typeof clientStatus) ?? clientStatus;
+    trialEndsAt = client?.trialEndsAt?.toISOString() ?? null;
+    graceEndsAt = client?.graceEndsAt?.toISOString() ?? null;
   }
 
-  return NextResponse.json({ user: { ...session, clientName } }, { headers: NO_STORE });
+  return NextResponse.json(
+    { user: { ...session, clientName, clientStatus, trialEndsAt, graceEndsAt } },
+    { headers: NO_STORE },
+  );
 }

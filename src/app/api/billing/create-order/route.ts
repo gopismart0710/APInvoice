@@ -1,15 +1,18 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { getRazorpay, PLAN_PRICES } from '@/lib/razorpay';
+import { getRazorpay, PLAN_PRICES_WITH_GST } from '@/lib/razorpay';
 
 /**
  * POST /api/billing/create-order
- * Authenticated (CLIENT_ADMIN/CLIENT_STAFF). Opens a renewal order for the caller's
- * own client, at their current plan's price. Used both for a first-time PENDING_PAYMENT
- * client finishing checkout, and for renewing after SUSPENDED (period lapsed).
+ * body: { planTier? } — optional; defaults to the client's current planTier. Lets a
+ * TRIAL/GRACE_PERIOD/PENDING_PAYMENT client pick Standard or Premium right when they
+ * subscribe, not just renew whatever they were on before.
+ *
+ * Authenticated (CLIENT_ADMIN/CLIENT_STAFF). Used for first-time activation out of
+ * TRIAL/GRACE_PERIOD/PENDING_PAYMENT, and for renewing after SUSPENDED (period lapsed).
  */
-export async function POST() {
+export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session || !session.clientId) {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
@@ -18,7 +21,17 @@ export async function POST() {
   const client = await prisma.client.findUnique({ where: { id: session.clientId } });
   if (!client) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
 
-  const amountPaise = PLAN_PRICES[client.planTier as 'STANDARD' | 'PREMIUM'] * 100;
+  let body: { planTier?: string } = {};
+  try {
+    body = await req.json();
+  } catch {
+    // no body sent — fine, fall back to the client's current plan
+  }
+  const planTier = body.planTier === 'PREMIUM' ? 'PREMIUM' : body.planTier === 'STANDARD' ? 'STANDARD' : client.planTier;
+
+  // GST-inclusive — this is the actual amount charged via Razorpay, same figure shown
+  // on /billing.
+  const amountPaise = PLAN_PRICES_WITH_GST[planTier as 'STANDARD' | 'PREMIUM'] * 100;
 
   try {
     const razorpay = getRazorpay();
@@ -26,7 +39,7 @@ export async function POST() {
       amount: amountPaise,
       currency: 'INR',
       receipt: `renew_${client.id}_${Date.now()}`,
-      notes: { clientId: client.id, planTier: client.planTier, kind: 'renew' },
+      notes: { clientId: client.id, planTier, kind: 'renew' },
     });
 
     await prisma.payment.create({
@@ -34,7 +47,7 @@ export async function POST() {
         clientId: client.id,
         razorpayOrderId: order.id,
         amount: amountPaise,
-        planTier: client.planTier,
+        planTier,
         status: 'CREATED',
       },
     });

@@ -4,6 +4,8 @@ import { extractMultiPageInvoice } from '@/lib/extraction';
 import { pdfToPageImages, singleImagePage } from '@/lib/pdf';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
 import { getSession } from '@/lib/auth';
+import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
+import { syncClientLifecycle } from '@/lib/subscription-server';
 
 /**
  * POST /api/extract
@@ -41,18 +43,24 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const client = await prisma.client.findUnique({ where: { id: clientId } });
+  let client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) return NextResponse.json({ error: 'Unknown clientId' }, { status: 404 });
 
   // Subscription gate — live check (not the JWT snapshot) since this is the action that
   // actually costs money (Gemini call). SUPER_ADMIN (Trustline staff, no client of its
   // own) bypasses this; a tenant's own session cannot.
   if (session.role !== 'SUPER_ADMIN') {
-    if (client.status !== 'ACTIVE') {
-      return NextResponse.json({ error: 'Your subscription is not active. Visit /billing to activate or renew.' }, { status: 402 });
+    client = await syncClientLifecycle(client);
+    const access = computeAccessLevel(client);
+    if (access !== 'FULL') {
+      const message =
+        access === 'GRACE'
+          ? "Your free trial has ended. You're in a 15-day read-only grace period — you can still view and export existing invoices, but visit /billing to subscribe before uploading new ones."
+          : 'Your subscription is not active. Visit /billing to activate or renew.';
+      return NextResponse.json({ error: message }, { status: 402 });
     }
-    if (client.invoiceLimit != null && client.currentPeriodEnd) {
-      const periodStart = new Date(client.currentPeriodEnd.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const periodStart = getUsagePeriodStart(client);
+    if (client.invoiceLimit != null && periodStart) {
       const usedThisPeriod = await prisma.invoice.count({ where: { clientId, createdAt: { gte: periodStart } } });
       if (usedThisPeriod >= client.invoiceLimit) {
         return NextResponse.json(

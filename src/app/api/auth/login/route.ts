@@ -21,6 +21,8 @@ export async function POST(req: NextRequest) {
     role: user.role,
     clientId: user.clientId,
     clientStatus: user.client?.status,
+    trialEndsAt: user.client?.trialEndsAt?.toISOString() ?? null,
+    graceEndsAt: user.client?.graceEndsAt?.toISOString() ?? null,
   });
 
   const res = NextResponse.json({

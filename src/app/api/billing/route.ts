@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { PLAN_PRICES } from '@/lib/razorpay';
+import { PLAN_PRICES_WITH_GST } from '@/lib/razorpay';
+import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
+import { syncClientLifecycle } from '@/lib/subscription-server';
 
 /** GET /api/billing — the caller's own client's plan/status/usage, for the /billing page. */
 export async function GET() {
@@ -10,13 +12,11 @@ export async function GET() {
     return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   }
 
-  const client = await prisma.client.findUnique({ where: { id: session.clientId } });
+  let client = await prisma.client.findUnique({ where: { id: session.clientId } });
   if (!client) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+  client = await syncClientLifecycle(client);
 
-  const periodStart = client.currentPeriodEnd
-    ? new Date(client.currentPeriodEnd.getTime() - 30 * 24 * 60 * 60 * 1000)
-    : null;
-
+  const periodStart = getUsagePeriodStart(client);
   const invoicesThisPeriod = periodStart
     ? await prisma.invoice.count({ where: { clientId: client.id, createdAt: { gte: periodStart } } })
     : 0;
@@ -35,8 +35,12 @@ export async function GET() {
         status: client.status,
         invoiceLimit: client.invoiceLimit,
         currentPeriodEnd: client.currentPeriodEnd,
+        trialEndsAt: client.trialEndsAt,
+        graceEndsAt: client.graceEndsAt,
       },
-      price: PLAN_PRICES[client.planTier as 'STANDARD' | 'PREMIUM'],
+      access: computeAccessLevel(client),
+      price: PLAN_PRICES_WITH_GST[client.planTier as 'STANDARD' | 'PREMIUM'],
+      planPrices: PLAN_PRICES_WITH_GST,
       invoicesThisPeriod,
       payments,
     },

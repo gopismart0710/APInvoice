@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession, createSessionCookie, SESSION_COOKIE } from '@/lib/auth';
-import { verifyRazorpaySignature } from '@/lib/razorpay';
+import { verifyRazorpaySignature, PLAN_INVOICE_LIMIT } from '@/lib/razorpay';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -35,15 +35,25 @@ export async function POST(req: NextRequest) {
     data: { razorpayPaymentId: razorpay_payment_id, status: 'PAID', periodStart, periodEnd },
   });
 
+  // The plan paid for here (possibly chosen fresh at this checkout, via create-order's
+  // planTier body param) is what actually takes effect — not whatever the client row
+  // was defaulted to at signup/trial.
   await prisma.client.update({
     where: { id: session.clientId },
-    data: { status: 'ACTIVE', currentPeriodEnd: periodEnd },
+    data: {
+      status: 'ACTIVE',
+      currentPeriodEnd: periodEnd,
+      planTier: payment.planTier,
+      invoiceLimit: PLAN_INVOICE_LIMIT[payment.planTier as 'STANDARD' | 'PREMIUM'],
+      trialEndsAt: null,
+      graceEndsAt: null,
+    },
   });
 
   // Re-issue the session cookie so the JWT's clientStatus snapshot (which middleware
   // reads to redirect) reflects the just-paid ACTIVE status immediately, instead of
   // bouncing them back to /billing until they next log in.
-  const token = await createSessionCookie({ ...session, clientStatus: 'ACTIVE' });
+  const token = await createSessionCookie({ ...session, clientStatus: 'ACTIVE', trialEndsAt: null, graceEndsAt: null });
   const res = NextResponse.json({ ok: true });
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,

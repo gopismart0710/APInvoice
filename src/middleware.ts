@@ -4,7 +4,9 @@ import { verifySessionToken, SESSION_COOKIE } from '@/lib/auth-edge';
 // Everything requires a logged-in session except the login page itself, the auth API,
 // and Next.js internals/static assets. /admin additionally requires SUPER_ADMIN — see
 // the extra check below.
-const PUBLIC_PATHS = ['/login', '/api/auth/login'];
+const PUBLIC_PATHS = ['/login', '/signup', '/api/auth/login', '/api/signup', '/api/signup/verify'];
+// Reachable even by a non-ACTIVE client, so they can pay/renew and log out.
+const BILLING_EXEMPT_PATHS = ['/billing', '/api/billing', '/api/billing/create-order', '/api/billing/verify', '/api/auth/logout', '/api/auth/me'];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -29,6 +31,18 @@ export async function middleware(req: NextRequest) {
       return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
     }
     return NextResponse.redirect(new URL('/', req.url));
+  }
+
+  // Non-SUPER_ADMIN sessions whose client isn't ACTIVE (never paid, or lapsed) are
+  // locked to the billing page — everything else bounces them there.
+  if (session.role !== 'SUPER_ADMIN' && session.clientStatus && session.clientStatus !== 'ACTIVE') {
+    const exempt = BILLING_EXEMPT_PATHS.some((p) => pathname === p || pathname.startsWith(p + '/'));
+    if (!exempt) {
+      if (pathname.startsWith('/api/')) {
+        return NextResponse.json({ error: 'Subscription inactive. Visit /billing to activate.' }, { status: 402 });
+      }
+      return NextResponse.redirect(new URL('/billing', req.url));
+    }
   }
 
   return NextResponse.next();

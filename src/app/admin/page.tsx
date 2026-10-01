@@ -9,6 +9,10 @@ interface ClientRow {
   requiresApproval: boolean;
   outputMode: 'EXCEL' | 'ERP' | 'BOTH';
   erpType: string | null;
+  planTier: 'STANDARD' | 'PREMIUM';
+  status: 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
+  invoiceLimit: number | null;
+  currentPeriodEnd: string | null;
 }
 
 interface UserRow {
@@ -102,6 +106,22 @@ export default function AdminPage() {
       setError(data.error ?? 'Update failed');
       await load();
     }
+    setSavingClientId(null);
+  };
+
+  const extendClient = async (id: string, days: number) => {
+    setSavingClientId(id);
+    setError(null);
+    const res = await fetch(`/api/clients/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ extendDays: days }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? 'Update failed');
+    }
+    await load();
     setSavingClientId(null);
   };
 
@@ -222,6 +242,10 @@ export default function AdminPage() {
                 <thead>
                   <tr>
                     <th>Name</th>
+                    <th>Plan</th>
+                    <th>Status</th>
+                    <th>Invoice Limit</th>
+                    <th>Period Ends</th>
                     <th>Requires Approval</th>
                     <th>Output Mode</th>
                     <th>ERP Type</th>
@@ -231,6 +255,56 @@ export default function AdminPage() {
                   {clients.map((c) => (
                     <tr key={c.id}>
                       <td>{c.name}</td>
+                      <td>
+                        <select
+                          value={c.planTier}
+                          disabled={savingClientId === c.id}
+                          onChange={(e) => updateClient(c.id, { planTier: e.target.value as ClientRow['planTier'] })}
+                          className="btn btn-outline btn-sm"
+                        >
+                          <option value="STANDARD">Standard</option>
+                          <option value="PREMIUM">Premium</option>
+                        </select>
+                      </td>
+                      <td>
+                        <select
+                          value={c.status}
+                          disabled={savingClientId === c.id}
+                          onChange={(e) => updateClient(c.id, { status: e.target.value as ClientRow['status'] })}
+                          className="btn btn-outline btn-sm"
+                          style={{
+                            color: c.status === 'ACTIVE' ? 'var(--success, #1a7f37)' : c.status === 'SUSPENDED' ? 'var(--danger)' : 'var(--text-muted)',
+                          }}
+                        >
+                          <option value="PENDING_PAYMENT">Pending payment</option>
+                          <option value="ACTIVE">Active</option>
+                          <option value="SUSPENDED">Suspended</option>
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          defaultValue={c.invoiceLimit ?? ''}
+                          placeholder="unlimited"
+                          onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            const n = v === '' ? null : Number(v);
+                            if (n !== c.invoiceLimit) updateClient(c.id, { invoiceLimit: n });
+                          }}
+                          style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)', fontFamily: 'inherit', fontSize: 13, width: 80 }}
+                        />
+                      </td>
+                      <td style={{ fontSize: 12 }}>
+                        <div>{c.currentPeriodEnd ? new Date(c.currentPeriodEnd).toLocaleDateString() : '—'}</div>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={savingClientId === c.id}
+                          onClick={() => extendClient(c.id, 30)}
+                          style={{ marginTop: 4 }}
+                        >
+                          +30 days
+                        </button>
+                      </td>
                       <td>
                         <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <input

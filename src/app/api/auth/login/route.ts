@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Email and password are required' }, { status: 400 });
   }
 
-  const user = await prisma.user.findUnique({ where: { email: String(email).toLowerCase().trim() } });
+  const user = await prisma.user.findUnique({ where: { email: String(email).toLowerCase().trim() }, include: { client: true } });
   // Same error for "no such user" and "wrong password" — don't reveal which one, standard practice.
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
     return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
@@ -20,6 +20,7 @@ export async function POST(req: NextRequest) {
     name: user.name,
     role: user.role,
     clientId: user.clientId,
+    clientStatus: user.client?.status,
   });
 
   const res = NextResponse.json({

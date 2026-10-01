@@ -44,6 +44,25 @@ export async function POST(req: NextRequest) {
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) return NextResponse.json({ error: 'Unknown clientId' }, { status: 404 });
 
+  // Subscription gate — live check (not the JWT snapshot) since this is the action that
+  // actually costs money (Gemini call). SUPER_ADMIN (Trustline staff, no client of its
+  // own) bypasses this; a tenant's own session cannot.
+  if (session.role !== 'SUPER_ADMIN') {
+    if (client.status !== 'ACTIVE') {
+      return NextResponse.json({ error: 'Your subscription is not active. Visit /billing to activate or renew.' }, { status: 402 });
+    }
+    if (client.invoiceLimit != null && client.currentPeriodEnd) {
+      const periodStart = new Date(client.currentPeriodEnd.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const usedThisPeriod = await prisma.invoice.count({ where: { clientId, createdAt: { gte: periodStart } } });
+      if (usedThisPeriod >= client.invoiceLimit) {
+        return NextResponse.json(
+          { error: `You've reached your plan's limit of ${client.invoiceLimit} invoices this period. Upgrade to Premium or wait for renewal.` },
+          { status: 402 },
+        );
+      }
+    }
+  }
+
   const MAX_SIZE = 40 * 1024 * 1024;
   const totalSize = files.reduce((sum, f) => sum + Buffer.byteLength(f.base64, 'base64'), 0);
   if (totalSize > MAX_SIZE) {

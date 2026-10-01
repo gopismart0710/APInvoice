@@ -14,6 +14,10 @@ export interface SessionPayload {
   name: string;
   role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
   clientId: string | null;
+  // Snapshot of Client.status at login time, used by middleware for a fast redirect to
+  // /billing without an Edge-runtime DB call. Route handlers that gate on subscription
+  // state (e.g. /api/extract) re-check the live value in Postgres — this is UX only.
+  clientStatus?: 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
 }
 
 export async function createSessionCookie(payload: SessionPayload): Promise<string> {

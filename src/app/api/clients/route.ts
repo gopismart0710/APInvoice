@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { PLAN_INVOICE_LIMIT } from '@/lib/razorpay';
 
 /**
  * Client list/create — SUPER_ADMIN only. Lists every retailer on the platform, so a
@@ -20,11 +21,23 @@ export async function POST(req: NextRequest) {
   if (!session || session.role !== 'SUPER_ADMIN') {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
   }
-  const { name, requiresApproval = true, outputMode = 'EXCEL' } = await req.json();
+  const { name, requiresApproval = true, outputMode = 'EXCEL', planTier = 'STANDARD' } = await req.json();
   if (!name) return NextResponse.json({ error: 'name is required' }, { status: 400 });
+  const plan = planTier === 'PREMIUM' ? 'PREMIUM' : 'STANDARD';
 
+  // A client created here (by SUPER_ADMIN, from /admin) is Trustline manually onboarding
+  // someone outside the self-signup/Razorpay flow — so it starts ACTIVE with a year's
+  // headroom, not PENDING_PAYMENT. Billing can still be tightened later via PATCH.
   const client = await prisma.client.create({
-    data: { name, requiresApproval, outputMode },
+    data: {
+      name,
+      requiresApproval,
+      outputMode,
+      planTier: plan,
+      invoiceLimit: PLAN_INVOICE_LIMIT[plan],
+      status: 'ACTIVE',
+      currentPeriodEnd: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+    },
   });
   return NextResponse.json({ client });
 }

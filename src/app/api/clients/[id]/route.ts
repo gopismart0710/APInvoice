@@ -20,6 +20,17 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (body.outputMode && ['EXCEL', 'ERP', 'BOTH'].includes(body.outputMode)) data.outputMode = body.outputMode;
   if (typeof body.erpType === 'string') data.erpType = body.erpType || null;
 
+  // Subscription overrides — SUPER_ADMIN only, for manual account management (e.g. a
+  // client who paid outside Razorpay, a comped account, or a support override).
+  if (body.planTier && ['STANDARD', 'PREMIUM'].includes(body.planTier)) data.planTier = body.planTier;
+  if (body.status && ['PENDING_PAYMENT', 'ACTIVE', 'SUSPENDED'].includes(body.status)) data.status = body.status;
+  if (body.invoiceLimit === null || typeof body.invoiceLimit === 'number') data.invoiceLimit = body.invoiceLimit;
+  if (body.extendDays && typeof body.extendDays === 'number') {
+    const current = await prisma.client.findUnique({ where: { id: params.id } });
+    const base = current?.currentPeriodEnd && current.currentPeriodEnd > new Date() ? current.currentPeriodEnd : new Date();
+    data.currentPeriodEnd = new Date(base.getTime() + body.extendDays * 24 * 60 * 60 * 1000);
+  }
+
   if (Object.keys(data).length === 0) {
     return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 });
   }

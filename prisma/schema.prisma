@@ -19,10 +19,53 @@ model Client {
   columnMapping     Json?                             // Q9: admin-configurable excel columns; null = standard default
   createdAt         DateTime      @default(now())
 
+  // --- Subscription / billing (self-signup, Razorpay-backed) ---
+  planTier          PlanTier      @default(STANDARD)
+  status            ClientStatus  @default(PENDING_PAYMENT) // PENDING_PAYMENT until first payment verified
+  invoiceLimit      Int?                              // per billing period; null = unlimited (Premium)
+  billingEmail      String?
+  billingPhone      String?
+  currentPeriodEnd  DateTime?                          // null until first payment; null-and-ACTIVE never happens
+  razorpayCustomerId String?
+
   vendors           Vendor[]
   items             ItemMaster[]
   invoices          Invoice[]
   users             User[]
+  payments          Payment[]
+}
+
+enum PlanTier {
+  STANDARD  // invoice-volume capped, no ERP integration
+  PREMIUM   // unlimited invoices + ERP integration (coming soon)
+}
+
+enum ClientStatus {
+  PENDING_PAYMENT // signed up, never completed a payment — locked out except /billing
+  ACTIVE          // paid and within currentPeriodEnd
+  SUSPENDED       // manually suspended by SUPER_ADMIN, or period lapsed without renewal
+}
+
+// One Razorpay order per signup/renewal attempt. CREATED until the client completes
+// checkout; PAID once we've verified the Razorpay signature server-side.
+model Payment {
+  id                String        @id @default(cuid())
+  clientId          String
+  client            Client        @relation(fields: [clientId], references: [id])
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?
+  amount            Int                               // paise
+  planTier          PlanTier
+  status            PaymentStatus @default(CREATED)
+  periodStart       DateTime?
+  periodEnd         DateTime?
+  createdAt         DateTime      @default(now())
+}
+
+enum PaymentStatus {
+  CREATED
+  PAID
+  FAILED
 }
 
 // Trustline-side super admin (manages all clients/config) or a retailer's own staff

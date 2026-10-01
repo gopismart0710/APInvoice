@@ -63,6 +63,10 @@ export default function LoginPage() {
         <button type="submit" disabled={loading} className="btn btn-primary" style={{ width: '100%' }}>
           {loading ? 'Signing in…' : 'Sign in'}
         </button>
+
+        <p style={{ fontSize: 12, color: 'var(--muted, #777)', marginTop: 16, textAlign: 'center' }}>
+          New store? <a href="/signup">Start your subscription</a>
+        </p>
       </form>
     </div>
   );

@@ -1,0 +1,34 @@
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
+
+/** GET /api/admin/dashboard-stats — SUPER_ADMIN only. Platform-wide overview for the
+ * /admin Dashboard tab: client counts by status/plan, and invoices processed this month. */
+export async function GET() {
+  const session = await getSession();
+  if (!session || session.role !== 'SUPER_ADMIN') {
+    return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+  }
+
+  const startOfMonth = new Date();
+  startOfMonth.setDate(1);
+  startOfMonth.setHours(0, 0, 0, 0);
+
+  const [totalClients, byStatus, byPlan, invoicesThisMonth] = await Promise.all([
+    prisma.client.count(),
+    prisma.client.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.client.groupBy({ by: ['planTier'], _count: { _all: true } }),
+    prisma.invoice.count({ where: { createdAt: { gte: startOfMonth } } }),
+  ]);
+
+  const statusCounts: Record<string, number> = { PENDING_PAYMENT: 0, ACTIVE: 0, SUSPENDED: 0 };
+  for (const row of byStatus) statusCounts[row.status] = row._count._all;
+
+  const planCounts: Record<string, number> = { STANDARD: 0, PREMIUM: 0 };
+  for (const row of byPlan) planCounts[row.planTier] = row._count._all;
+
+  return NextResponse.json(
+    { totalClients, statusCounts, planCounts, invoicesThisMonth },
+    { headers: { 'Cache-Control': 'no-store' } },
+  );
+}

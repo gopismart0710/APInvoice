@@ -74,6 +74,10 @@ export default function AdminPage() {
   const [savingClientId, setSavingClientId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // SUPER_ADMIN's top-level section: Dashboard (platform overview) or Manage Clients.
+  const [topTab, setTopTab] = useState<'dashboard' | 'clients'>('dashboard');
+  const [stats, setStats] = useState<{ totalClients: number; statusCounts: Record<string, number>; planCounts: Record<string, number>; invoicesThisMonth: number } | null>(null);
+
   // SUPER_ADMIN's "Manage Clients" picker — which client card is open, and which tab.
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'users' | 'plan' | 'info'>('users');
@@ -101,6 +105,11 @@ export default function AdminPage() {
     const uData = await uRes.json();
     setClients(cData.clients ?? []);
     setUsers(uData.users ?? []);
+
+    if (meData.user?.role === 'SUPER_ADMIN') {
+      const sRes = await fetch('/api/admin/dashboard-stats', { cache: 'no-store' });
+      if (sRes.ok) setStats(await sRes.json());
+    }
   };
 
   useEffect(() => { load(); }, []);
@@ -255,7 +264,44 @@ export default function AdminPage() {
 
         {isSuperAdmin && (
           <>
-            <h2 style={{ marginTop: 16 }}>Trustline Admins</h2>
+            <div style={{ display: 'flex', gap: 8, borderBottom: '1px solid var(--border)', margin: '16px 0 20px' }}>
+              {(['dashboard', 'clients'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  onClick={() => setTopTab(tab)}
+                  className="btn btn-sm"
+                  style={{
+                    border: 'none',
+                    borderBottom: topTab === tab ? '2px solid var(--primary, #0b2545)' : '2px solid transparent',
+                    borderRadius: 0,
+                    background: 'none',
+                    fontWeight: topTab === tab ? 700 : 400,
+                    fontSize: 15,
+                    paddingBottom: 10,
+                  }}
+                >
+                  {tab === 'dashboard' ? 'Dashboard' : 'Manage Clients'}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {isSuperAdmin && topTab === 'dashboard' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, maxWidth: 900 }}>
+            <StatCard label="Total Clients" value={stats?.totalClients ?? '—'} />
+            <StatCard label="Active" value={stats?.statusCounts.ACTIVE ?? '—'} color="var(--success, #1a7f37)" />
+            <StatCard label="Pending Payment" value={stats?.statusCounts.PENDING_PAYMENT ?? '—'} color="#b58105" />
+            <StatCard label="Suspended" value={stats?.statusCounts.SUSPENDED ?? '—'} color="var(--danger)" />
+            <StatCard label="Standard Plan" value={stats?.planCounts.STANDARD ?? '—'} />
+            <StatCard label="Premium Plan" value={stats?.planCounts.PREMIUM ?? '—'} color="#6b3fa0" />
+            <StatCard label="Invoices This Month" value={stats?.invoicesThisMonth ?? '—'} />
+          </div>
+        )}
+
+        {isSuperAdmin && topTab === 'clients' && (
+          <>
+            <h2 style={{ marginTop: 0 }}>Trustline Admins</h2>
             <div className="card" style={{ padding: 0 }}>
               <table>
                 <thead><tr><th>Name</th><th>Email</th></tr></thead>
@@ -613,6 +659,15 @@ export default function AdminPage() {
       </div>
       <Footer />
     </>
+  );
+}
+
+function StatCard({ label, value, color }: { label: string; value: number | string; color?: string }) {
+  return (
+    <div className="card">
+      <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 6 }}>{label}</div>
+      <div style={{ fontSize: 28, fontWeight: 700, color: color ?? 'inherit' }}>{value}</div>
+    </div>
   );
 }
 

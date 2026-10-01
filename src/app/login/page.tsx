@@ -60,6 +60,10 @@ export default function LoginPage() {
 
         {error && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 16 }}>{error}</div>}
 
+        <div style={{ textAlign: 'right', marginBottom: 16, marginTop: -10 }}>
+          <a href="/forgot-password" style={{ fontSize: 12, color: 'var(--muted, #777)' }}>Forgot password?</a>
+        </div>
+
         <button type="submit" disabled={loading} className="btn btn-primary" style={{ width: '100%' }}>
           {loading ? 'Signing in…' : 'Sign in'}
         </button>

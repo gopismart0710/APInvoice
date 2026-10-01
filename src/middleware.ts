@@ -4,7 +4,17 @@ import { verifySessionToken, SESSION_COOKIE } from '@/lib/auth-edge';
 // Everything requires a logged-in session except the login page itself, the auth API,
 // and Next.js internals/static assets. /admin additionally requires SUPER_ADMIN — see
 // the extra check below.
-const PUBLIC_PATHS = ['/login', '/signup', '/api/auth/login', '/api/signup', '/api/signup/verify'];
+const PUBLIC_PATHS = [
+  '/login',
+  '/signup',
+  '/forgot-password',
+  '/reset-password',
+  '/api/auth/login',
+  '/api/signup',
+  '/api/signup/verify',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+];
 // Reachable even by a non-ACTIVE client, so they can pay/renew and log out.
 const BILLING_EXEMPT_PATHS = ['/billing', '/api/billing', '/api/billing/create-order', '/api/billing/verify', '/api/auth/logout', '/api/auth/me'];
 

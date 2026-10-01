@@ -79,6 +79,20 @@ model User {
   clientId          String?                           // required for CLIENT_STAFF, null for SUPER_ADMIN
   client            Client?       @relation(fields: [clientId], references: [id])
   createdAt         DateTime      @default(now())
+
+  resetTokens       PasswordResetToken[]
+}
+
+// Self-service "Forgot password" — one row per emailed link. usedAt set once consumed so
+// a link can't be replayed; expiresAt gives it a 1-hour window.
+model PasswordResetToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  token       String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
 }
 
 enum UserRole {

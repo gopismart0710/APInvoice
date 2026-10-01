@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Header, Footer } from '@/components/Chrome';
+import { SupportWidget } from '@/components/SupportWidget';
 
 interface LineItem {
   id: string;
@@ -266,6 +267,13 @@ export default function Home() {
 
   return (
     <>
+      <SupportWidget
+        role={user?.role}
+        clientId={user?.clientId}
+        clientName={user?.clientName}
+        userName={user?.name}
+        userEmail={user?.email}
+      />
       <Header
         clientName={user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.name : user?.clientName ?? undefined}
         userName={user?.name}

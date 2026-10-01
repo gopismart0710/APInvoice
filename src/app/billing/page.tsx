@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Script from 'next/script';
 import { Header, Footer } from '@/components/Chrome';
+import { SupportWidget } from '@/components/SupportWidget';
 
 declare global {
   interface Window {
@@ -19,7 +20,7 @@ interface BillingInfo {
 
 export default function BillingPage() {
   const [info, setInfo] = useState<BillingInfo | null>(null);
-  const [me, setMe] = useState<{ name: string } | null>(null);
+  const [me, setMe] = useState<{ name: string; email?: string; role?: string; clientId?: string | null; clientName?: string | null } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -84,6 +85,13 @@ export default function BillingPage() {
 
   return (
     <>
+      <SupportWidget
+        role={me?.role}
+        clientId={me?.clientId}
+        clientName={me?.clientName}
+        userName={me?.name}
+        userEmail={me?.email}
+      />
       <Header userName={me?.name ?? 'Account'} />
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       <div style={{ maxWidth: 480, margin: '40px auto', padding: '0 20px', fontFamily: 'system-ui, sans-serif' }}>

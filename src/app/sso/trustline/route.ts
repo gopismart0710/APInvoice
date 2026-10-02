@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
   });
   console.log(`[trustline-sso] platform admin sign-in: ${hubEmail} as ${user.email}`);
 
-  const res = NextResponse.redirect(new URL('/admin', req.url));
+const res = new NextResponse(null, { status: 303, headers: { Location: '/admin' } });
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',

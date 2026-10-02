@@ -15,6 +15,7 @@ const PUBLIC_PATHS = [
   '/api/signup/verify',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
+  '/sso/trustline',
 ];
 // Reachable even by a non-ACTIVE client, so they can pay/renew and log out.
 const BILLING_EXEMPT_PATHS = ['/billing', '/api/billing', '/api/billing/create-order', '/api/billing/verify', '/api/auth/logout', '/api/auth/me'];

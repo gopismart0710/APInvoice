@@ -1,0 +1,61 @@
+name: tinvoice
+
+# Reproduces, for a self-hosted Linux server, exactly what Railway runs today:
+#   - the app, built from the SAME Dockerfile Railway already builds (unchanged here)
+#   - a Postgres database — Railway provides this as a managed plugin; here it's a
+#     plain postgres container with its data on a named volume so it survives restarts
+#     and `docker compose down` (everything is lost only on `docker compose down -v`)
+#
+# The app itself is stateless — it does not write to local disk for anything
+# persistent (invoice files are processed via Gemini and never written to disk; the
+# one place the app does touch the filesystem is a short-lived temp directory for
+# PDF→image conversion, cleaned up immediately after each request) — so the database
+# volume below is the ONLY persistent storage this app needs.
+#
+# Real secret values go in a local .env file (NOT committed — see .gitignore) that you
+# create on the new server. Copy .env.example to .env and fill it in from Railway's
+# dashboard → your TInvoice project → Variables tab. See MIGRATION.md for the full list
+# and for what else (the live database, DNS, etc.) has to be carried over by hand.
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tinvoice}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-tinvoice}
+      GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:?Set GOOGLE_AI_API_KEY in .env — get the real value from Railway, not a new key}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env — MUST be the exact value from Railway, or every existing session/password-reset-link breaks}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-}
+      APP_BASE_URL: ${APP_BASE_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tinvoice}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tinvoice}
+    volumes:
+      - tinvoice_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tinvoice}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Uncomment only if you need to reach this Postgres from outside the Docker host
+    # (e.g. a GUI DB client) — keep it off otherwise, nothing else needs to reach it.
+    # ports:
+    #   - "5432:5432"
+
+volumes:
+  tinvoice_pgdata:

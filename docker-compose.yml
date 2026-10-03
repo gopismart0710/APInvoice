@@ -20,6 +20,9 @@ name: tinvoice
 services:
   app:
     build: .
+    # Lets a server pull the prebuilt private image (`docker compose pull`) instead of
+    # building from source; `docker compose build` tags a local build with this same name.
+    image: gopismart0710/tinvoice:latest
     restart: unless-stopped
     ports:
       - "${PORT:-3000}:3000"
@@ -34,6 +37,11 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM: ${RESEND_FROM:-}
       APP_BASE_URL: ${APP_BASE_URL:-}
+      # Single sign-on from Trustline Admin Hub (src/lib/trustline-sso.ts). Without
+      # TRUSTLINE_SSO_SECRET the /sso/trustline link is rejected; the other two are optional.
+      TRUSTLINE_SSO_SECRET: ${TRUSTLINE_SSO_SECRET:-}
+      TRUSTLINE_SSO_ADMINS: ${TRUSTLINE_SSO_ADMINS:-}
+      TRUSTLINE_SSO_ADMIN_EMAIL: ${TRUSTLINE_SSO_ADMIN_EMAIL:-}
     depends_on:
       postgres:
         condition: service_healthy

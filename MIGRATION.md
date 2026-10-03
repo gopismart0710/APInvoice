@@ -75,6 +75,9 @@ newly-generated ones, except where noted below.
 | `RESEND_API_KEY` | Password-reset emails | Copy from Railway. |
 | `RESEND_FROM` | Sender address (`no-reply@mail.trustline.solutions` by default) | No change needed — this is DNS-based (SPF/DKIM on `mail.trustline.solutions`), not tied to Railway's IP, so it keeps working after the move as long as Trustline's own DNS is untouched. |
 | `APP_BASE_URL` | Used to build password-reset links correctly | **Update this to the new server's public URL/domain** once DNS is repointed (step 4). If left pointing at the old Railway URL, reset emails will link back to Railway. |
+| `TRUSTLINE_SSO_SECRET` | Signs the one-click sign-in pass from Trustline Admin Hub (`/sso/trustline`) | Must be 32+ characters and **match the Admin Hub's own value exactly**. Copy from Railway. If missing, SSO sign-in is rejected (normal email/password login still works). |
+| `TRUSTLINE_SSO_ADMINS` | Optional comma-separated allowlist of hub emails | Copy from Railway if set there; leave empty if it isn't. |
+| `TRUSTLINE_SSO_ADMIN_EMAIL` | Which TInvoice SUPER_ADMIN the SSO pass signs in as | Copy from Railway if set there; leave empty if it isn't. |
 | `PORT` | App listen port | Defaults to 3000 in both Railway and `docker-compose.yml` — no change needed. |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_STAFF_EMAIL` / `SEED_STAFF_PASSWORD` | One-off `prisma/seed-admin.js` script only | Not used by the running app — only needed if you ever re-run that script. Optional. |
 
@@ -109,6 +112,10 @@ unverified until someone confirms it against Railway's dashboard.
   URL would need to point at the new domain.
 - **Resend**: nothing to repoint — sending is tied to your domain's DNS records, not
   to Railway.
+- **Trustline Admin Hub SSO**: the hub (admin.trustline.solutions) links into TInvoice
+  at `/sso/trustline`. Check how the hub builds that link — if it hardcodes TInvoice's
+  Railway URL, update it to the new domain after cutover, or the "open TInvoice" button
+  keeps sending admins to Railway.
 - **TSupport (the shared ticketing widget)**: the floating support widget embedded in
   TInvoice loads its script from `https://support-trust.up.railway.app/widget.js` —
   that's a *separate* Trustline product, still on Railway, and this migration doesn't
@@ -139,6 +146,21 @@ unverified until someone confirms it against Railway's dashboard.
    export.
 8. Keep the Railway deployment around (don't delete it) for a few days as a fallback
    in case something surfaces post-cutover.
+
+---
+
+## 5b. Getting the image onto the new server (private Docker Hub repo)
+
+The built image lives in a **private** Docker Hub repo, `gopismart0710/tinvoice`.
+Gobinath builds and pushes it from his own machine; the developer only pulls it.
+
+1. Gobinath adds the developer to the repo (Docker Hub → repo → Collaborators), or
+   creates an access token for the server.
+2. On the new server: `docker login -u <username>` (use an access token as the password).
+3. `docker compose pull app` then `docker compose up -d`.
+
+Alternatively the developer can skip Docker Hub: clone the repo and run
+`docker compose up -d --build`, which builds from the same Dockerfile.
 
 ---
 

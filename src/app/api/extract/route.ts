@@ -180,6 +180,22 @@ export async function POST(req: NextRequest) {
       include: { lineItems: true, vendor: true },
     });
 
+    // Keep the scanned page image(s) so staff can compare against the original until the
+    // invoice is exported (they're deleted on export). Replaces any from an earlier upload.
+    try {
+      await prisma.invoicePage.deleteMany({ where: { invoiceId: invoice.id } });
+      await prisma.invoicePage.createMany({
+        data: pageImages.map((img, i) => ({
+          invoiceId: invoice.id,
+          pageNumber: i + 1,
+          mimeType: img.mimeType,
+          data: Buffer.from(img.base64, 'base64'),
+        })),
+      });
+    } catch (e) {
+      console.error('[extract] could not store page images', e); // never fail the upload over this
+    }
+
     return NextResponse.json({ invoice, requiresApproval: client.requiresApproval });
   } catch (err) {
     console.error('[extract]', err);

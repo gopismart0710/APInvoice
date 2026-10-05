@@ -1,0 +1,128 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
+import { extractMultiPageInvoice } from '@/lib/extraction';
+import { matchLineItems, resolveVendor } from '@/lib/itemMatch';
+import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
+import { syncClientLifecycle } from '@/lib/subscription-server';
+
+/**
+ * POST /api/invoices/:id/reextract
+ * Re-runs extraction on the stored scan image(s) of an invoice that has not been
+ * exported yet, and replaces its fields and line items with the fresh result. The
+ * invoice goes back to review (or Approved, if the client doesn't require approval).
+ * Subject to the same subscription / invoice-limit gate as a new upload.
+ */
+export async function POST(_req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+
+  const invoice = await prisma.invoice.findUnique({ where: { id: params.id } });
+  if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
+    return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
+  }
+  if (invoice.status === 'EXPORTED') {
+    return NextResponse.json({ error: 'Exported invoices can’t be re-extracted.' }, { status: 409 });
+  }
+
+  let client = await prisma.client.findUnique({ where: { id: invoice.clientId } });
+  if (!client) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+
+  if (session.role !== 'SUPER_ADMIN') {
+    client = await syncClientLifecycle(client);
+    if (computeAccessLevel(client) !== 'FULL') {
+      return NextResponse.json({ error: 'Your subscription is not active. Visit /billing to activate or renew.' }, { status: 402 });
+    }
+    const periodStart = getUsagePeriodStart(client);
+    if (!client.subscriptionOverride && client.invoiceLimit != null && periodStart) {
+      const used = await prisma.invoice.count({ where: { clientId: client.id, createdAt: { gte: periodStart } } });
+      if (used > client.invoiceLimit) {
+        return NextResponse.json({ error: `You've reached your plan's limit of ${client.invoiceLimit} invoices this period.` }, { status: 402 });
+      }
+    }
+  }
+
+  const pages = await prisma.invoicePage.findMany({ where: { invoiceId: invoice.id }, orderBy: { pageNumber: 'asc' } });
+  if (pages.length === 0) {
+    return NextResponse.json(
+      { error: 'The original scan was not saved for this invoice (it was uploaded before this feature). Please upload it again.' },
+      { status: 409 },
+    );
+  }
+
+  try {
+    const merged = await extractMultiPageInvoice(
+      pages.map((p: { data: Uint8Array; mimeType: string }) => ({ base64: Buffer.from(p.data).toString('base64'), mimeType: p.mimeType })),
+    );
+
+    const vendor = await resolveVendor(invoice.clientId, merged.vendorGstin, merged.vendorName);
+    const matched = await matchLineItems(
+      invoice.clientId,
+      merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode })),
+    );
+
+    // Keep the invoice number unless the new read gives a different, unused one.
+    let invoiceNumber = invoice.invoiceNumber;
+    if (merged.invoiceNumber && merged.invoiceNumber !== invoice.invoiceNumber) {
+      const clash = await prisma.invoice.findUnique({
+        where: { clientId_invoiceNumber: { clientId: invoice.clientId, invoiceNumber: merged.invoiceNumber } },
+      });
+      if (!clash) invoiceNumber = merged.invoiceNumber;
+    }
+
+    const lineItemRows = merged.lineItems.map((li, idx) => ({
+      pageNumber: li.pageNumber,
+      vendorItemCode: li.vendorItemCode,
+      matchedInternalCode: matched[idx]?.internalCode,
+      matched: matched[idx]?.matched ?? false,
+      description: li.description,
+      hsn: li.hsn,
+      qty: li.qty,
+      rate: li.rate,
+      mrp: li.mrp,
+      taxable: li.taxable,
+      discount: li.discount,
+      gstRate: li.gstRate,
+      cgst: li.cgst,
+      sgst: li.sgst,
+      igst: li.igst,
+      total: li.total,
+    }));
+
+    const updated = await prisma.invoice.update({
+      where: { id: invoice.id },
+      data: {
+        invoiceNumber,
+        vendorId: vendor?.id ?? null,
+        invoiceDate: merged.invoiceDate,
+        poNumber: merged.poNumber,
+        vendorGstin: merged.vendorGstin,
+        buyerGstin: merged.buyerGstin,
+        billToAddress: merged.billToAddress,
+        shipToAddress: merged.shipToAddress,
+        taxableAmount: merged.taxableAmount,
+        cgst: merged.cgst,
+        sgst: merged.sgst,
+        igst: merged.igst,
+        invoiceLevelDiscount: merged.invoiceLevelDiscount,
+        gstAmount: [merged.cgst, merged.sgst, merged.igst]
+          .map((v) => parseFloat(v || '0') || 0)
+          .reduce((a, b) => a + b, 0)
+          .toFixed(2),
+        totalAmount: merged.totalAmount,
+        pageCount: merged.pageCount,
+        status: client.requiresApproval ? 'PENDING_REVIEW' : 'APPROVED',
+        approvedBy: null,
+        approvedAt: null,
+        lineItems: { deleteMany: {}, create: lineItemRows },
+      },
+      include: { lineItems: true, vendor: true },
+    });
+
+    return NextResponse.json({ invoice: updated });
+  } catch (err) {
+    console.error('[reextract]', err);
+    return NextResponse.json({ error: 'Re-extraction failed', detail: String(err) }, { status: 500 });
+  }
+}

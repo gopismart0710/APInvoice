@@ -33,6 +33,8 @@ export async function GET(req: NextRequest) {
   const { filename, buffer } = await buildInvoiceExcel(invoiceId);
 
   await prisma.invoice.update({ where: { id: invoiceId }, data: { status: 'EXPORTED' } });
+  // Exported = safely in the client's books; the scanned images are no longer needed.
+  await prisma.invoicePage.deleteMany({ where: { invoiceId } }).catch(() => {});
 
   return new NextResponse(new Uint8Array(buffer), {
     headers: {

@@ -1,0 +1,22 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { getSession } from '@/lib/auth';
+
+/** GET /api/invoices/:id/images — list of stored scan pages (ids only, no image data). */
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+
+  const invoice = await prisma.invoice.findUnique({ where: { id: params.id }, select: { clientId: true } });
+  if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
+    return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
+  }
+
+  const pages = await prisma.invoicePage.findMany({
+    where: { invoiceId: params.id },
+    select: { id: true, pageNumber: true },
+    orderBy: { pageNumber: 'asc' },
+  });
+  return NextResponse.json({ pages }, { headers: { 'Cache-Control': 'no-store' } });
+}

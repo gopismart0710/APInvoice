@@ -169,6 +169,38 @@ export default function Home() {
   useEffect(() => { if (user?.role === 'SUPER_ADMIN') loadClients(); }, [user]);
   useEffect(() => { if (clientId) loadInvoices(clientId); }, [clientId, statusFilter, dateFilter]);
 
+  const [pageImgs, setPageImgs] = useState<{ id: string; pageNumber: number }[]>([]);
+  const [reextracting, setReextracting] = useState(false);
+
+  // Scanned page image(s) are kept until the invoice is exported — load their ids when an
+  // invoice is opened so the detail view can show the original next to the extracted data.
+  useEffect(() => {
+    setPageImgs([]);
+    if (!selected || selected.status === 'EXPORTED') return;
+    let cancelled = false;
+    fetch(`/api/invoices/${selected.id}/images`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { pages: [] }))
+      .then((d) => { if (!cancelled) setPageImgs(d.pages ?? []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [selected?.id, selected?.status]);
+
+  const reextract = async (invoiceId: string) => {
+    if (!window.confirm('Read this invoice again from the saved scan? The current extracted data will be replaced and the invoice goes back to review.')) return;
+    setReextracting(true);
+    try {
+      const res = await fetch(`/api/invoices/${invoiceId}/reextract`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail ? `${data.error}: ${data.detail}` : (data.error ?? 'Re-extraction failed'));
+      setSelected(data.invoice);
+      await loadInvoices(clientId);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Re-extraction failed');
+    } finally {
+      setReextracting(false);
+    }
+  };
+
   const deleteInvoice = async (invoiceId: string) => {
     if (!window.confirm('Delete this invoice permanently? This cannot be undone.')) return;
     const res = await fetch(`/api/invoices/${invoiceId}`, { method: 'DELETE' });
@@ -453,7 +485,7 @@ export default function Home() {
                           Download Excel
                         </button>
                       )}
-                      {inv.status === 'EXPORTED' && (
+                      {(inv.status === 'EXPORTED' || inv.status === 'REJECTED') && (
                         <button className="btn btn-danger btn-sm" onClick={(e) => { e.stopPropagation(); deleteInvoice(inv.id); }}>
                           Delete
                         </button>
@@ -470,7 +502,7 @@ export default function Home() {
 
       {selected && (
         <div className="detail-overlay" onClick={() => setSelected(null)}>
-          <div className="detail-panel" onClick={(e) => e.stopPropagation()}>
+          <div className="detail-panel" style={pageImgs.length ? { maxWidth: 1300 } : undefined} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
                 <h2 style={{ margin: 0 }}>Invoice {selected.invoiceNumber}</h2>
@@ -485,6 +517,19 @@ export default function Home() {
               <button className="btn btn-outline btn-sm" onClick={() => setSelected(null)}>Close</button>
             </div>
 
+            <div className={pageImgs.length ? 'detail-split' : undefined}>
+            {pageImgs.length > 0 && (
+              <div className="detail-images">
+                <div className="field-label" style={{ marginBottom: 6 }}>Original scan — click to open full size</div>
+                {pageImgs.map((pg) => (
+                  <a key={pg.id} href={`/api/invoices/${selected.id}/images/${pg.id}`} target="_blank" rel="noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={`/api/invoices/${selected.id}/images/${pg.id}`} alt={`Invoice page ${pg.pageNumber}`} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 6, marginBottom: 8 }} />
+                  </a>
+                ))}
+              </div>
+            )}
+            <div style={{ minWidth: 0 }}>
             <div className="detail-grid">
               <div><div className="field-label">Vendor</div><div className="field-value">{selected.vendor?.name ?? '—'}</div></div>
               <div><div className="field-label">Vendor GSTIN</div><div className="field-value">{selected.vendorGstin ?? '—'}</div></div>
@@ -551,9 +596,16 @@ export default function Home() {
               {(selected.status === 'APPROVED' || selected.status === 'EXPORTED') && (
                 <button className="btn btn-primary" onClick={() => exportExcel(selected.id)}>Download Excel</button>
               )}
-              {selected.status === 'EXPORTED' && (
+              {selected.status !== 'EXPORTED' && (
+                <button className="btn btn-outline" disabled={reextracting} onClick={() => reextract(selected.id)}>
+                  {reextracting ? 'Reading again…' : 'Extract again'}
+                </button>
+              )}
+              {(selected.status === 'EXPORTED' || selected.status === 'REJECTED') && (
                 <button className="btn btn-danger" onClick={() => deleteInvoice(selected.id)}>Delete</button>
               )}
+            </div>
+            </div>
             </div>
           </div>
         </div>

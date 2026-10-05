@@ -56,9 +56,9 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: #000;
+  background: #fff;
 }
-.powered-by-logo { height: 44px; width: auto; }
+.powered-by-logo { height: 48px; width: auto; border-radius: 8px; }
 
 .container { max-width: 1100px; margin: 0 auto; padding: 32px; }
 
@@ -136,3 +136,11 @@ tr.clickable:hover { background: #fafafa; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .empty-state { text-align: center; padding: 60px 20px; color: var(--text-muted); }
+
+/* Invoice detail: scan image beside the extracted data on wide screens */
+.detail-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.detail-images { max-height: 80vh; overflow-y: auto; }
+@media (min-width: 1000px) {
+  .detail-split { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; }
+  .detail-images { position: sticky; top: 0; }
+}

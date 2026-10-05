@@ -60,7 +60,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: message }, { status: 402 });
     }
     const periodStart = getUsagePeriodStart(client);
-    if (client.invoiceLimit != null && periodStart) {
+    if (!client.subscriptionOverride && client.invoiceLimit != null && periodStart) {
       const usedThisPeriod = await prisma.invoice.count({ where: { clientId, createdAt: { gte: periodStart } } });
       if (usedThisPeriod >= client.invoiceLimit) {
         return NextResponse.json(

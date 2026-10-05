@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth';
 import { PLAN_PRICES_WITH_GST } from '@/lib/razorpay';
 import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
 import { syncClientLifecycle } from '@/lib/subscription-server';
+import { refreshSessionIfStale } from '@/lib/session-refresh';
 
 /** GET /api/billing — the caller's own client's plan/status/usage, for the /billing page. */
 export async function GET() {
@@ -27,7 +28,7 @@ export async function GET() {
     take: 12,
   });
 
-  return NextResponse.json(
+  const res = NextResponse.json(
     {
       client: {
         name: client.name,
@@ -37,6 +38,7 @@ export async function GET() {
         currentPeriodEnd: client.currentPeriodEnd,
         trialEndsAt: client.trialEndsAt,
         graceEndsAt: client.graceEndsAt,
+        subscriptionOverride: client.subscriptionOverride,
       },
       access: computeAccessLevel(client),
       price: PLAN_PRICES_WITH_GST[client.planTier as 'STANDARD' | 'PREMIUM'],
@@ -46,4 +48,6 @@ export async function GET() {
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );
+  await refreshSessionIfStale(res, session, client);
+  return res;
 }

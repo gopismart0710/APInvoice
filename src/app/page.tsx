@@ -512,7 +512,16 @@ export default function Home() {
                   </tr>
                 </thead>
                 <tbody>
-                  {selected.lineItems.map((li) => (
+                  {selected.lineItems.map((li) => {
+                    // Many vendors print GST only as an invoice-level/HSN summary, so the
+                    // per-line rate is "0". Show the invoice's effective rate instead
+                    // (same logic as the Excel export), marked with ~ so it's clear it's derived.
+                    const n = (v: string | null) => parseFloat(v || '0') || 0;
+                    const hasLineGst = selected.lineItems.some((x) => n(x.cgst) > 0 || n(x.sgst) > 0 || n(x.igst) > 0 || n(x.gstRate) > 0);
+                    const invTaxable = n(selected.taxableAmount);
+                    const invGst = n(selected.cgst) + n(selected.sgst) + n(selected.igst);
+                    const derived = !hasLineGst && invTaxable > 0 && invGst > 0 ? Math.round((invGst / invTaxable) * 100) : null;
+                    return (
                     <tr key={li.id}>
                       <td>{li.vendorItemCode}</td>
                       <td>{li.matched ? <span className="matched">{li.matchedInternalCode}</span> : ''}</td>
@@ -521,10 +530,13 @@ export default function Home() {
                       <td>{li.qty}</td>
                       <td>{li.rate}</td>
                       <td>{li.mrp}</td>
-                      <td>{li.gstRate}%</td>
+                      <td title={derived != null ? 'Derived from invoice-level GST ÷ taxable amount (vendor did not print GST per line)' : undefined}>
+                        {derived != null ? `~${derived}%` : `${li.gstRate}%`}
+                      </td>
                       <td>₹{li.total}</td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

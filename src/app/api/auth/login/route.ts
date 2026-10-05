@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
     clientStatus: user.client?.status,
     trialEndsAt: user.client?.trialEndsAt?.toISOString() ?? null,
     graceEndsAt: user.client?.graceEndsAt?.toISOString() ?? null,
+    subscriptionOverride: user.client?.subscriptionOverride ?? false,
   });
 
   const res = NextResponse.json({

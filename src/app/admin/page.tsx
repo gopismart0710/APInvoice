@@ -15,6 +15,7 @@ interface ClientRow {
   currentPeriodEnd: string | null;
   trialEndsAt: string | null;
   graceEndsAt: string | null;
+  subscriptionOverride?: boolean;
 }
 
 interface UserRow {
@@ -59,6 +60,7 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 function expiryLabel(c: ClientRow): { text: string; color: string } {
+  if (c.subscriptionOverride) return { text: 'Billing bypassed', color: 'var(--success, #1a7f37)' };
   if (c.status === 'TRIAL') {
     if (!c.trialEndsAt) return { text: 'Trial — no end date set', color: 'var(--text-muted)' };
     const days = Math.ceil((new Date(c.trialEndsAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000));
@@ -522,6 +524,20 @@ export default function AdminPage() {
 
                     {activeTab === 'plan' && (
                       <div style={{ display: 'grid', gap: 14, maxWidth: 420 }}>
+                        <div style={{ padding: 10, borderRadius: 8, border: '1px solid var(--border)', background: selectedClient.subscriptionOverride ? '#eaf7ee' : 'transparent' }}>
+                          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={!!selectedClient.subscriptionOverride}
+                              disabled={savingClientId === selectedClient.id}
+                              onChange={(e) => updateClient(selectedClient.id, { subscriptionOverride: e.target.checked })}
+                            />
+                            Bypass billing (complimentary access)
+                          </label>
+                          <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '6px 0 0' }}>
+                            Ignores status, trial/grace and the invoice limit. Stays on until you untick it.
+                          </p>
+                        </div>
                         <LabeledRow label="Plan">
                           <select
                             value={selectedClient.planTier}

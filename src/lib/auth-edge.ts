@@ -21,6 +21,7 @@ export interface SessionPayload {
   clientStatus?: 'TRIAL' | 'GRACE_PERIOD' | 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
   trialEndsAt?: string | null;
   graceEndsAt?: string | null;
+  subscriptionOverride?: boolean;
 }
 
 export async function createSessionCookie(payload: SessionPayload): Promise<string> {

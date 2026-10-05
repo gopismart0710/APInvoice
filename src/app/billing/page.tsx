@@ -20,6 +20,7 @@ interface BillingInfo {
     currentPeriodEnd: string | null;
     trialEndsAt: string | null;
     graceEndsAt: string | null;
+    subscriptionOverride?: boolean;
   };
   access: 'FULL' | 'GRACE' | 'LOCKED';
   price: number;
@@ -43,7 +44,14 @@ export default function BillingPage() {
   useEffect(() => {
     fetch('/api/billing', { cache: 'no-store' })
       .then((r) => r.json())
-      .then((d) => setInfo(d))
+      .then((d) => {
+        setInfo(d);
+        // Bounced here automatically by the middleware, but the live database says the
+        // account is fine (stale cookie, now refreshed by /api/billing) — go straight back.
+        if (d?.access === 'FULL' && new URLSearchParams(window.location.search).get('locked') === '1') {
+          window.location.replace('/');
+        }
+      })
       .catch(() => setError('Could not load billing info'));
     fetch('/api/auth/me', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
@@ -116,7 +124,7 @@ export default function BillingPage() {
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       <div style={{ maxWidth: 480, margin: '40px auto', padding: '0 20px', fontFamily: 'system-ui, sans-serif' }}>
         <h1 style={{ fontSize: 22 }}>Billing</h1>
-        {info?.client.status === 'ACTIVE' && (
+        {info && info.access !== 'LOCKED' && (
           <p style={{ marginTop: -8, marginBottom: 16 }}>
             <a href="/" style={{ fontSize: 13 }}>&larr; Back to dashboard</a>
           </p>
@@ -133,7 +141,15 @@ export default function BillingPage() {
               <Row label="Renews / expires" value={info.client.currentPeriodEnd ? new Date(info.client.currentPeriodEnd).toLocaleDateString() : '—'} />
             )}
 
-            {info.client.status === 'TRIAL' && (
+            {info.client.subscriptionOverride && (
+              <div style={{ marginTop: 10, padding: 14, background: '#eaf7ee', borderRadius: 8, border: '1px solid #b7e1c1' }}>
+                <p style={{ margin: 0, fontSize: 13 }}>
+                  Your account has <strong>complimentary full access</strong> set by Trustline. No payment is needed.
+                </p>
+              </div>
+            )}
+
+            {!info.client.subscriptionOverride && info.client.status === 'TRIAL' && (
               <div style={{ marginTop: 10, padding: 14, background: '#eef5ff', borderRadius: 8, border: '1px solid #bcd6f5' }}>
                 <p style={{ margin: 0, fontSize: 13 }}>
                   You're on a free trial — <strong>{daysLeft(info.client.trialEndsAt)} day{daysLeft(info.client.trialEndsAt) === 1 ? '' : 's'} left</strong>, full access.
@@ -164,7 +180,7 @@ export default function BillingPage() {
               </div>
             )}
 
-            {info.client.status !== 'ACTIVE' && (
+            {!info.client.subscriptionOverride && info.client.status !== 'ACTIVE' && (
               <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
                 <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Choose a plan to subscribe</p>
                 <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
@@ -198,7 +214,7 @@ export default function BillingPage() {
               </div>
             )}
 
-            {info.client.status === 'ACTIVE' && (
+            {!info.client.subscriptionOverride && info.client.status === 'ACTIVE' && (
               <button onClick={() => pay(info.client.planTier)} disabled={loading} style={{ marginTop: 10, padding: '10px 16px', borderRadius: 8, background: '#fff', color: '#0b2545', border: '1px solid #0b2545', fontWeight: 600, cursor: 'pointer' }}>
                 {loading ? 'Processing…' : `Renew early — pay ₹${info.price}`}
               </button>

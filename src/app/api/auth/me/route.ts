@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { syncClientLifecycle } from '@/lib/subscription-server';
+import { refreshSessionIfStale } from '@/lib/session-refresh';
 
 // This endpoint answers "who is logged in right now" from the request's cookie — it
 // must NEVER be cached by the browser. Without this header, a browser can (and, per a
@@ -20,17 +21,35 @@ export async function GET() {
   let clientStatus = session.clientStatus;
   let trialEndsAt = session.trialEndsAt ?? null;
   let graceEndsAt = session.graceEndsAt ?? null;
+  let subscriptionOverride = session.subscriptionOverride ?? false;
+  let liveClient: Awaited<ReturnType<typeof prisma.client.findUnique>> = null;
   if (session.clientId) {
     let client = await prisma.client.findUnique({ where: { id: session.clientId } });
     if (client) client = await syncClientLifecycle(client);
+    liveClient = client;
+    subscriptionOverride = client?.subscriptionOverride ?? false;
     clientName = client?.name ?? null;
     clientStatus = (client?.status as typeof clientStatus) ?? clientStatus;
     trialEndsAt = client?.trialEndsAt?.toISOString() ?? null;
     graceEndsAt = client?.graceEndsAt?.toISOString() ?? null;
   }
 
-  return NextResponse.json(
-    { user: { ...session, clientName, clientStatus, trialEndsAt, graceEndsAt } },
+  const res = NextResponse.json(
+    {
+      user: {
+        ...session,
+        clientName,
+        clientStatus,
+        trialEndsAt,
+        graceEndsAt,
+        subscriptionOverride,
+        // What the login cookie itself says (the live values are the fields above) — if
+        // these two differ the cookie was stale; handy when diagnosing a lock-out.
+        sessionClientStatus: session.clientStatus ?? null,
+      },
+    },
     { headers: NO_STORE },
   );
+  if (liveClient) await refreshSessionIfStale(res, session, liveClient);
+  return res;
 }

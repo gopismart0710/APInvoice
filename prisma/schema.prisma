@@ -28,6 +28,7 @@ model Client {
   currentPeriodEnd  DateTime?                          // null until first payment; null-and-ACTIVE never happens
   trialEndsAt       DateTime?                          // 7 days from signup; null once a paid period has started
   graceEndsAt       DateTime?                          // set once the trial lapses: trialEndsAt + 15 days, read-only access until then
+  subscriptionOverride Boolean    @default(false)      // SUPER_ADMIN switch: bypass ALL billing rules (status, trial/grace, invoice limit) — e.g. direct-invoiced or complimentary accounts
   razorpayCustomerId String?
 
   vendors           Vendor[]

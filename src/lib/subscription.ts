@@ -12,6 +12,8 @@ interface LifecycleInput {
   status: ClientStatusValue | string;
   trialEndsAt: Date | string | null;
   graceEndsAt: Date | string | null;
+  // SUPER_ADMIN bypass: when true the client always has FULL access, whatever the status.
+  subscriptionOverride?: boolean | null;
 }
 
 function toDate(v: Date | string | null): Date | null {
@@ -26,6 +28,7 @@ function toDate(v: Date | string | null): Date | null {
  * LOCKED = everything bounces to /billing.
  */
 export function computeAccessLevel(client: LifecycleInput, now: Date = new Date()): AccessLevel {
+  if (client.subscriptionOverride) return 'FULL';
   if (client.status === 'ACTIVE') return 'FULL';
 
   if (client.status === 'TRIAL') {

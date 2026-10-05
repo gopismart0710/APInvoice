@@ -73,6 +73,7 @@ export async function middleware(req: NextRequest) {
       status: session.clientStatus,
       trialEndsAt: session.trialEndsAt ?? null,
       graceEndsAt: session.graceEndsAt ?? null,
+      subscriptionOverride: session.subscriptionOverride ?? false,
     });
     if (access === 'LOCKED') {
       const exempt = BILLING_EXEMPT_PATHS.some((p) => pathname === p || pathname.startsWith(p + '/'));
@@ -80,7 +81,10 @@ export async function middleware(req: NextRequest) {
         if (pathname.startsWith('/api/')) {
           return NextResponse.json({ error: 'Subscription inactive. Visit /billing to activate.' }, { status: 402 });
         }
-        return NextResponse.redirect(new URL('/billing', req.url));
+        // ?locked=1 tells /billing this was an automatic bounce: if the live database says
+        // the client is actually fine (cookie snapshot was stale), /billing refreshes the
+        // cookie and sends them straight back, instead of leaving them stuck.
+        return NextResponse.redirect(new URL('/billing?locked=1', req.url));
       }
     }
   }

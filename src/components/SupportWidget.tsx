@@ -11,9 +11,9 @@ interface SupportWidgetProps {
 }
 
 // TSupport is Trustline's shared cross-product ticketing tool, already deployed at
-// support-trust.up.railway.app. Its widget.js reads window.TrustlineSupportConfig and
+// support.trustline.solutions. Its widget.js reads window.TrustlineSupportConfig and
 // injects its own floating "Support" button + panel — nothing else is needed here.
-const WIDGET_SRC = 'https://support-trust.up.railway.app/widget.js';
+const WIDGET_SRC = 'https://support.trustline.solutions/widget.js';
 const WA_NUMBER = '917540002382'; // Trustline support WhatsApp (country code + number)
 const SCRIPT_ID = 'trustline-support-widget';
 

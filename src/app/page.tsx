@@ -61,6 +61,10 @@ interface SessionUser {
   clientStatus?: string;
   trialEndsAt?: string | null;
   graceEndsAt?: string | null;
+  subscriptionOverride?: boolean;
+  planTier?: string | null;
+  currentPeriodEnd?: string | null;
+  invoiceLimit?: number | null;
 }
 
 function daysLeft(iso: string | null | undefined): number {
@@ -318,8 +322,22 @@ export default function Home() {
         clientName={user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.name : user?.clientName ?? undefined}
         userName={user?.name}
         isAdmin={user?.role === 'SUPER_ADMIN' || user?.role === 'CLIENT_ADMIN'}
+        showPlan={!!user && user.role !== 'SUPER_ADMIN'}
       />
       <div className="container">
+        {user && user.role !== 'SUPER_ADMIN' && (user.clientStatus === 'ACTIVE' || user.subscriptionOverride) && (
+          <div style={{ background: '#f2f6fb', border: '1px solid #d5e0ee', borderRadius: 8, padding: '10px 14px', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>
+              Plan: <strong>{user.planTier ?? '—'}</strong>
+              {user.subscriptionOverride
+                ? ' · Complimentary access'
+                : user.currentPeriodEnd
+                  ? ` · Expires ${new Date(user.currentPeriodEnd).toLocaleDateString('en-IN')} (${daysLeft(user.currentPeriodEnd)} day${daysLeft(user.currentPeriodEnd) === 1 ? '' : 's'} left)`
+                  : ''}
+            </span>
+            <a href="/billing" style={{ fontWeight: 600 }}>Plan &amp; renewal &rarr;</a>
+          </div>
+        )}
         {user?.clientStatus === 'TRIAL' && (
           <div style={{ background: '#eef5ff', border: '1px solid #bcd6f5', borderRadius: 8, padding: '10px 14px', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span>Free trial — {daysLeft(user.trialEndsAt)} day{daysLeft(user.trialEndsAt) === 1 ? '' : 's'} left, full access.</span>

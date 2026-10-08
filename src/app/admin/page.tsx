@@ -305,7 +305,7 @@ export default function AdminPage() {
 
   return (
     <>
-      <Header userName={me?.name ?? 'Admin'} isAdmin />
+      <Header userName={me?.name ?? 'Admin'} isAdmin showPlan={!!me && me.role !== 'SUPER_ADMIN'} />
       <div className="container">
         {!isSuperAdmin && (
           <a href="/" style={{ fontSize: 13, color: 'var(--text-muted)', textDecoration: 'none' }}>&larr; Back to TInvoice</a>

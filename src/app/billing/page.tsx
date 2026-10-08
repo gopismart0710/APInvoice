@@ -215,9 +215,39 @@ export default function BillingPage() {
             )}
 
             {!info.client.subscriptionOverride && info.client.status === 'ACTIVE' && (
-              <button onClick={() => pay(info.client.planTier)} disabled={loading} style={{ marginTop: 10, padding: '10px 16px', borderRadius: 8, background: '#fff', color: '#0b2545', border: '1px solid #0b2545', fontWeight: 600, cursor: 'pointer' }}>
-                {loading ? 'Processing…' : `Renew early — pay ₹${info.price}`}
-              </button>
+              <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
+                <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Renew or change plan</p>
+                <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
+                  {(['STANDARD', 'PREMIUM'] as const).map((tier) => {
+                    const sel = (chosenPlan ?? info.client.planTier) === tier;
+                    return (
+                      <button
+                        key={tier}
+                        type="button"
+                        onClick={() => setChosenPlan(tier)}
+                        style={{ flex: 1, textAlign: 'left', padding: 10, borderRadius: 8, border: sel ? '2px solid #0b2545' : '1px solid #ddd', background: sel ? '#f2f6fb' : '#fff', cursor: 'pointer' }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>{tier}{tier === info.client.planTier ? ' (current)' : ''}</div>
+                        <div style={{ fontSize: 15, fontWeight: 700 }}>₹{info.planPrices[tier]}<span style={{ fontSize: 11, fontWeight: 400 }}>/mo</span></div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  onClick={() => pay(chosenPlan ?? info.client.planTier)}
+                  disabled={loading}
+                  style={{ padding: '10px 16px', borderRadius: 8, background: '#0b2545', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  {loading
+                    ? 'Processing…'
+                    : (chosenPlan ?? info.client.planTier) === info.client.planTier
+                      ? `Renew early — pay ₹${info.planPrices[chosenPlan ?? info.client.planTier]}`
+                      : `Switch to ${chosenPlan} — pay ₹${info.planPrices[chosenPlan ?? info.client.planTier]}`}
+                </button>
+                <p style={{ margin: '8px 0 0', fontSize: 11, color: '#666' }}>
+                  Each payment starts a fresh 30-day period from today, on the plan you pick.
+                </p>
+              </div>
             )}
 
             {info.payments.length > 0 && (

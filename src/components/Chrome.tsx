@@ -6,9 +6,10 @@ interface HeaderProps {
   clientName?: string;
   userName?: string;
   isAdmin?: boolean;
+  showPlan?: boolean; // client logins: link to their plan / billing page
 }
 
-export function Header({ clientName, userName, isAdmin }: HeaderProps) {
+export function Header({ clientName, userName, isAdmin, showPlan }: HeaderProps) {
   const router = useRouter();
 
   const logout = async () => {
@@ -28,6 +29,11 @@ export function Header({ clientName, userName, isAdmin }: HeaderProps) {
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
         {clientName && <div className="client-badge">{clientName}</div>}
+        {showPlan && (
+          <a href="/billing" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
+            My Plan
+          </a>
+        )}
         {isAdmin && (
           <a href="/admin" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
             Admin

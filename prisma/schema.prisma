@@ -234,3 +234,26 @@ model InvoicePage {
 
   @@index([invoiceId])
 }
+
+// One row per extraction attempt (new upload or re-extract), success or failure, so the
+// real Gemini token use — and therefore cost — can be seen per client.
+model ExtractionUsage {
+  id             String   @id @default(cuid())
+  clientId       String
+  invoiceId      String?
+  kind           String   // EXTRACT | REEXTRACT
+  model          String
+  thinkingLevel  String?
+  pages          Int      @default(0)
+  geminiCalls    Int      @default(0)
+  promptTokens   Int      @default(0)
+  outputTokens   Int      @default(0)
+  thinkingTokens Int      @default(0)
+  totalTokens    Int      @default(0)
+  ok             Boolean  @default(true)
+  errorNote      String?
+  createdAt      DateTime @default(now())
+
+  @@index([clientId, createdAt])
+  @@index([createdAt])
+}

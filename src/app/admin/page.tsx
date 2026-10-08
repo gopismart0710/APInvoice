@@ -92,6 +92,12 @@ export default function AdminPage() {
 
   // SUPER_ADMIN's top-level section: Dashboard (platform overview) or Manage Clients.
   const [topTab, setTopTab] = useState<'dashboard' | 'clients'>('dashboard');
+  const [aiUsage, setAiUsage] = useState<{
+    days: number;
+    assumptions: { priceInUsdPerM: number; priceOutUsdPerM: number; usdInr: number };
+    total: { extractions: number; failures: number; pages: number; promptTokens: number; outputTokens: number; thinkingTokens: number; estCostInr: number; estCostPerInvoiceInr: number };
+    perClient: { clientId: string; name: string; extractions: number; failures: number; pages: number; promptTokens: number; outputTokens: number; thinkingTokens: number; estCostInr: number; estCostPerInvoiceInr: number }[];
+  } | null>(null);
   const [stats, setStats] = useState<{ totalClients: number; statusCounts: Record<string, number>; planCounts: Record<string, number>; invoicesThisMonth: number } | null>(null);
 
   // SUPER_ADMIN's "Manage Clients" picker — which client card is open, and which tab.
@@ -128,6 +134,7 @@ export default function AdminPage() {
     setUsers(uData.users ?? []);
 
     if (meData.user?.role === 'SUPER_ADMIN') {
+      fetch('/api/admin/ai-usage?days=30', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setAiUsage(d)).catch(() => {});
       const sRes = await fetch('/api/admin/dashboard-stats', { cache: 'no-store' });
       if (sRes.ok) setStats(await sRes.json());
     }
@@ -348,6 +355,53 @@ export default function AdminPage() {
             <StatCard label="Standard Plan" value={stats?.planCounts.STANDARD ?? '—'} />
             <StatCard label="Premium Plan" value={stats?.planCounts.PREMIUM ?? '—'} color="#6b3fa0" />
             <StatCard label="Invoices This Month" value={stats?.invoicesThisMonth ?? '—'} />
+          </div>
+        )}
+
+        {isSuperAdmin && topTab === 'dashboard' && aiUsage && (
+          <div style={{ marginTop: 28, maxWidth: 900 }}>
+            <h3 style={{ marginBottom: 4 }}>AI extraction usage — last {aiUsage.days} days</h3>
+            <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 10px' }}>
+              Real Gemini token counts from this server. The rupee figure is an <strong>estimate</strong> (${aiUsage.assumptions.priceInUsdPerM}/M input,
+              ${aiUsage.assumptions.priceOutUsdPerM}/M output incl. thinking, ₹{aiUsage.assumptions.usdInr}/$) — check Google billing for the exact bill.
+              Counts start from when this feature was deployed.
+            </p>
+            {aiUsage.perClient.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>No extractions recorded yet.</div>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)' }}>
+                      <th style={{ padding: '6px 8px' }}>Client</th><th>Extractions</th><th>Failed</th><th>Pages</th>
+                      <th>Input tok</th><th>Output tok</th><th>Thinking tok</th><th>Est. ₹</th><th>₹ / invoice</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {aiUsage.perClient.map((c) => (
+                      <tr key={c.clientId} style={{ borderBottom: '1px solid var(--border)' }}>
+                        <td style={{ padding: '6px 8px' }}>{c.name}</td>
+                        <td>{c.extractions}</td><td>{c.failures}</td><td>{c.pages}</td>
+                        <td>{c.promptTokens.toLocaleString('en-IN')}</td>
+                        <td>{c.outputTokens.toLocaleString('en-IN')}</td>
+                        <td>{c.thinkingTokens.toLocaleString('en-IN')}</td>
+                        <td>₹{c.estCostInr.toFixed(2)}</td>
+                        <td>₹{c.estCostPerInvoiceInr.toFixed(2)}</td>
+                      </tr>
+                    ))}
+                    <tr style={{ fontWeight: 700 }}>
+                      <td style={{ padding: '6px 8px' }}>Total</td>
+                      <td>{aiUsage.total.extractions}</td><td>{aiUsage.total.failures}</td><td>{aiUsage.total.pages}</td>
+                      <td>{aiUsage.total.promptTokens.toLocaleString('en-IN')}</td>
+                      <td>{aiUsage.total.outputTokens.toLocaleString('en-IN')}</td>
+                      <td>{aiUsage.total.thinkingTokens.toLocaleString('en-IN')}</td>
+                      <td>₹{aiUsage.total.estCostInr.toFixed(2)}</td>
+                      <td>₹{aiUsage.total.estCostPerInvoiceInr.toFixed(2)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 

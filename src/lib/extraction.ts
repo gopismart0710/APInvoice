@@ -125,7 +125,14 @@ const RESPONSE_SCHEMA = {
 // project not having billing enabled yet (new/unbilled API keys get a much smaller
 // capacity allocation) — confirm billing is ON for this project's Google Cloud console.
 // The retry-with-backoff below absorbs any transient 503s that still occur.
-const MODEL = 'gemini-3.6-flash';
+// Model and "thinking" level are server settings so cost/accuracy can be tuned without a
+// code change (set GEMINI_MODEL / GEMINI_THINKING_LEVEL in env/tinvoice.env). Unset =
+// exactly the previous behaviour (gemini-3.6-flash, Google's default thinking level).
+export const MODEL = (process.env.GEMINI_MODEL || '').trim() || 'gemini-3.6-flash';
+const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high'];
+export const THINKING_LEVEL = THINKING_LEVELS.includes((process.env.GEMINI_THINKING_LEVEL || '').trim().toLowerCase())
+  ? (process.env.GEMINI_THINKING_LEVEL as string).trim().toLowerCase()
+  : '';
 const MAX_RETRIES = 5;
 
 function isRetryable(err: unknown): boolean {
@@ -167,26 +174,94 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
   throw lastErr;
 }
 
+/** Running token totals for one invoice extraction, filled in as each page is read. */
+export interface UsageCollector {
+  calls: number;
+  promptTokens: number;
+  outputTokens: number;
+  thinkingTokens: number;
+  totalTokens: number;
+}
+export const newUsageCollector = (): UsageCollector => ({ calls: 0, promptTokens: 0, outputTokens: 0, thinkingTokens: 0, totalTokens: 0 });
+
+interface RawUsage { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; totalTokenCount?: number }
+
+function recordUsage(c: UsageCollector | undefined, u: RawUsage | undefined) {
+  if (!c) return;
+  c.calls += 1;
+  if (!u) return;
+  const prompt = u.promptTokenCount ?? 0;
+  const output = u.candidatesTokenCount ?? 0;
+  const total = u.totalTokenCount ?? prompt + output;
+  // Thinking tokens are billed like output; if Google doesn't report them separately,
+  // whatever the total has beyond prompt + output is thinking.
+  const thinking = u.thoughtsTokenCount ?? Math.max(0, total - prompt - output);
+  c.promptTokens += prompt;
+  c.outputTokens += output;
+  c.thinkingTokens += thinking;
+  c.totalTokens += total;
+}
+
+/**
+ * Direct REST call — used only when GEMINI_THINKING_LEVEL is set, because the pinned
+ * Google SDK version predates the thinking-level setting.
+ */
+async function callGeminiRest(parts: unknown[]): Promise<{ text: string; usage?: RawUsage }> {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GOOGLE_AI_API_KEY || '' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+        thinkingConfig: { thinkingLevel: THINKING_LEVEL },
+      },
+    }),
+  });
+  if (!res.ok) throw new Error(`Gemini REST ${res.status}: ${(await res.text()).slice(0, 500)}`);
+  const json = await res.json();
+  const candParts: { text?: string; thought?: boolean }[] = json?.candidates?.[0]?.content?.parts ?? [];
+  const text = candParts.filter((p) => !p.thought).map((p) => p.text ?? '').join('');
+  return { text, usage: json?.usageMetadata };
+}
+
 export async function extractPage(
   base64Data: string,
   mimeType: string,
   vendorHint?: string,
+  usage?: UsageCollector,
 ): Promise<ExtractedPage> {
-  const response = await withRetry(() => ai.models.generateContent({
-    model: MODEL,
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { inlineData: { mimeType, data: base64Data } },
-          { text: EXTRACTION_PROMPT(vendorHint) },
-        ],
-      },
-    ],
-    config: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
-  }));
+  const parts = [
+    { inlineData: { mimeType, data: base64Data } },
+    { text: EXTRACTION_PROMPT(vendorHint) },
+  ];
 
-  const raw = response.text ?? '';
+  let raw = '';
+  let done = false;
+  if (THINKING_LEVEL) {
+    try {
+      const r = await withRetry(() => callGeminiRest(parts));
+      raw = r.text;
+      recordUsage(usage, r.usage);
+      done = true;
+    } catch (err) {
+      // A 400 means Google rejected the thinking setting (e.g. a model that doesn't
+      // support that level) — fall back to the standard call rather than failing uploads.
+      if (!(err instanceof Error && err.message.startsWith('Gemini REST 400'))) throw err;
+      console.error('[extract] thinking level rejected, falling back to default:', err.message);
+    }
+  }
+  if (!done) {
+    const response = await withRetry(() => ai.models.generateContent({
+      model: MODEL,
+      contents: [{ role: 'user', parts }],
+      config: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
+    }));
+    raw = response.text ?? '';
+    recordUsage(usage, (response as unknown as { usageMetadata?: RawUsage }).usageMetadata);
+  }
+
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
   if (!jsonMatch) throw new Error('No JSON in Gemini response for page');
 
@@ -233,9 +308,10 @@ export async function extractPage(
 export async function extractMultiPageInvoice(
   pageImages: { base64: string; mimeType: string }[],
   vendorHint?: string,
+  usage?: UsageCollector,
 ): Promise<MergedInvoice> {
   const pages = await Promise.all(
-    pageImages.map((p) => extractPage(p.base64, p.mimeType, vendorHint)),
+    pageImages.map((p) => extractPage(p.base64, p.mimeType, vendorHint, usage)),
   );
 
   const firstNonEmpty = (key: keyof ExtractedPage): string => {

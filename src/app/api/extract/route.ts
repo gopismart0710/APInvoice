@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { extractMultiPageInvoice } from '@/lib/extraction';
+import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
+import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImages, singleImagePage } from '@/lib/pdf';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
 import { getSession } from '@/lib/auth';
@@ -87,7 +88,15 @@ export async function POST(req: NextRequest) {
     // — we don't know the vendor's GSTIN until after extraction, so do a cheap first
     // pass with no hint, then re-run only if a known vendor is found AND has hints
     // saved. For the MVP we keep it simple: extract first, look up vendor after.
-    const merged = await extractMultiPageInvoice(pageImages);
+    const usage = newUsageCollector();
+    let merged: Awaited<ReturnType<typeof extractMultiPageInvoice>>;
+    try {
+      merged = await extractMultiPageInvoice(pageImages, undefined, usage);
+    } catch (e) {
+      await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: false, errorNote: String(e) });
+      throw e;
+    }
+    await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: true });
 
     const vendor = await resolveVendor(clientId, merged.vendorGstin, merged.vendorName);
     const gstinMatch = ownGstin ? crossCheckBuyerGstin(merged.buyerGstin, ownGstin) : null;

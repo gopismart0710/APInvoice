@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { extractMultiPageInvoice } from '@/lib/extraction';
+import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
+import { logExtractionUsage } from '@/lib/usage-log';
 import { matchLineItems, resolveVendor } from '@/lib/itemMatch';
 import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
 import { syncClientLifecycle } from '@/lib/subscription-server';
@@ -52,9 +53,19 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   }
 
   try {
-    const merged = await extractMultiPageInvoice(
-      pages.map((p: { data: Uint8Array; mimeType: string }) => ({ base64: Buffer.from(p.data).toString('base64'), mimeType: p.mimeType })),
-    );
+    const usage = newUsageCollector();
+    let merged: Awaited<ReturnType<typeof extractMultiPageInvoice>>;
+    try {
+      merged = await extractMultiPageInvoice(
+        pages.map((p: { data: Uint8Array; mimeType: string }) => ({ base64: Buffer.from(p.data).toString('base64'), mimeType: p.mimeType })),
+        undefined,
+        usage,
+      );
+    } catch (e) {
+      await logExtractionUsage({ clientId: invoice.clientId, invoiceId: invoice.id, kind: 'REEXTRACT', pages: pages.length, usage, ok: false, errorNote: String(e) });
+      throw e;
+    }
+    await logExtractionUsage({ clientId: invoice.clientId, invoiceId: invoice.id, kind: 'REEXTRACT', pages: pages.length, usage, ok: true });
 
     const vendor = await resolveVendor(invoice.clientId, merged.vendorGstin, merged.vendorName);
     const matched = await matchLineItems(

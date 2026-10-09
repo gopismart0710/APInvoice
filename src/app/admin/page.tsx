@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Header, Footer } from '@/components/Chrome';
+import { normalizeTier, planLabel } from '@/lib/plan-labels';
 
 interface ClientRow {
   id: string;
@@ -9,7 +10,9 @@ interface ClientRow {
   requiresApproval: boolean;
   outputMode: 'EXCEL' | 'ERP' | 'BOTH';
   erpType: string | null;
-  planTier: 'STANDARD' | 'PREMIUM';
+  planTier: string;
+  topUpInvoices?: number;
+  gstin?: string | null;
   status: 'TRIAL' | 'GRACE_PERIOD' | 'PENDING_PAYMENT' | 'ACTIVE' | 'SUSPENDED';
   invoiceLimit: number | null;
   currentPeriodEnd: string | null;
@@ -98,6 +101,18 @@ export default function AdminPage() {
     total: { extractions: number; failures: number; pages: number; promptTokens: number; outputTokens: number; thinkingTokens: number; estCostInr: number; estCostPerInvoiceInr: number };
     perClient: { clientId: string; name: string; extractions: number; failures: number; pages: number; promptTokens: number; outputTokens: number; thinkingTokens: number; estCostInr: number; estCostPerInvoiceInr: number }[];
   } | null>(null);
+  const [ownGstinInput, setOwnGstinInput] = useState('');
+  const [ownGstinMsg, setOwnGstinMsg] = useState('');
+  const saveOwnGstin = async () => {
+    setOwnGstinMsg('Saving…');
+    const res = await fetch('/api/account/gstin', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gstin: ownGstinInput }),
+    });
+    const d = await res.json().catch(() => ({}));
+    setOwnGstinMsg(res.ok ? 'Saved ✓' : d.error ?? 'Could not save');
+  };
   const [stats, setStats] = useState<{ totalClients: number; statusCounts: Record<string, number>; planCounts: Record<string, number>; invoicesThisMonth: number } | null>(null);
 
   // SUPER_ADMIN's "Manage Clients" picker — which client card is open, and which tab.
@@ -109,7 +124,7 @@ export default function AdminPage() {
 
   // "Record bank transfer" form — a client who paid Trustline directly via RTGS/NEFT
   // instead of through Razorpay, activated by hand from the Plan tab.
-  const [manualPayment, setManualPayment] = useState({ planTier: 'STANDARD', amountRupees: '', periodDays: '30', referenceNote: '' });
+  const [manualPayment, setManualPayment] = useState({ planTier: 'PACK_200', amountRupees: '', periodDays: '30', referenceNote: '' });
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editUser, setEditUser] = useState({ name: '', email: '', password: '' });
@@ -126,6 +141,7 @@ export default function AdminPage() {
     const meRes = await fetch('/api/auth/me', { cache: 'no-store' });
     const meData = await meRes.json();
     setMe(meData.user ?? null);
+    setOwnGstinInput(meData.user?.clientGstin ?? '');
 
     const [cRes, uRes] = await Promise.all([fetch('/api/clients', { cache: 'no-store' }), fetch('/api/admin/users', { cache: 'no-store' })]);
     const cData = await cRes.json();
@@ -196,7 +212,7 @@ export default function AdminPage() {
       const data = await res.json().catch(() => ({}));
       setError(data.error ?? 'Could not record payment');
     } else {
-      setManualPayment({ planTier: 'STANDARD', amountRupees: '', periodDays: '30', referenceNote: '' });
+      setManualPayment({ planTier: 'PACK_200', amountRupees: '', periodDays: '30', referenceNote: '' });
       await load();
     }
     setRecordingPayment(false);
@@ -352,8 +368,9 @@ export default function AdminPage() {
             <StatCard label="Grace Period" value={stats?.statusCounts.GRACE_PERIOD ?? '—'} color="#b58105" />
             <StatCard label="Pending Payment" value={stats?.statusCounts.PENDING_PAYMENT ?? '—'} color="#b58105" />
             <StatCard label="Suspended" value={stats?.statusCounts.SUSPENDED ?? '—'} color="var(--danger)" />
-            <StatCard label="Standard Plan" value={stats?.planCounts.STANDARD ?? '—'} />
-            <StatCard label="Premium Plan" value={stats?.planCounts.PREMIUM ?? '—'} color="#6b3fa0" />
+            <StatCard label="200-invoice Pack" value={stats?.planCounts.PACK_200 ?? '—'} />
+            <StatCard label="500-invoice Pack" value={stats?.planCounts.PACK_500 ?? '—'} />
+            <StatCard label="1,000-invoice Pack" value={stats?.planCounts.PACK_1000 ?? '—'} color="#6b3fa0" />
             <StatCard label="Invoices This Month" value={stats?.invoicesThisMonth ?? '—'} />
           </div>
         )}
@@ -460,11 +477,11 @@ export default function AdminPage() {
                             fontWeight: 700,
                             padding: '2px 8px',
                             borderRadius: 999,
-                            background: c.planTier === 'PREMIUM' ? '#6b3fa0' : '#e4e9f0',
-                            color: c.planTier === 'PREMIUM' ? '#fff' : '#334',
+                            background: normalizeTier(c.planTier) === 'PACK_1000' ? '#6b3fa0' : '#e4e9f0',
+                            color: normalizeTier(c.planTier) === 'PACK_1000' ? '#fff' : '#334',
                           }}
                         >
-                          {c.planTier}
+                          {planLabel(c.planTier)}
                         </span>
                       </div>
                       <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{STATUS_LABEL[c.status]}</div>
@@ -594,13 +611,14 @@ export default function AdminPage() {
                         </div>
                         <LabeledRow label="Plan">
                           <select
-                            value={selectedClient.planTier}
+                            value={normalizeTier(selectedClient.planTier)}
                             disabled={savingClientId === selectedClient.id}
                             onChange={(e) => updateClient(selectedClient.id, { planTier: e.target.value })}
                             className="btn btn-outline btn-sm"
                           >
-                            <option value="STANDARD">Standard</option>
-                            <option value="PREMIUM">Premium</option>
+                            <option value="PACK_200">200 invoices / month</option>
+                            <option value="PACK_500">500 invoices / month</option>
+                            <option value="PACK_1000">1,000 invoices / month</option>
                           </select>
                         </LabeledRow>
                         <LabeledRow label="Status">
@@ -629,6 +647,20 @@ export default function AdminPage() {
                             style={{ ...inputSm, width: 100 }}
                           />
                         </LabeledRow>
+                        <LabeledRow label="Top-up invoices">
+                          <input
+                            type="number"
+                            min="0"
+                            defaultValue={selectedClient.topUpInvoices ?? 0}
+                            key={`${selectedClient.id}-${selectedClient.topUpInvoices ?? 0}`}
+                            onBlur={(e) => {
+                              const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                              if (n !== (selectedClient.topUpInvoices ?? 0)) updateClient(selectedClient.id, { topUpInvoices: n });
+                            }}
+                            style={{ ...inputSm, width: 100 }}
+                          />
+                          <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 8 }}>extra this period (resets on renewal)</span>
+                        </LabeledRow>
                         <LabeledRow label="Period ends">
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <span style={{ color: expiryLabel(selectedClient).color, fontSize: 13 }}>
@@ -652,8 +684,9 @@ export default function AdminPage() {
                               onChange={(e) => setManualPayment({ ...manualPayment, planTier: e.target.value })}
                               className="btn btn-outline btn-sm"
                             >
-                              <option value="STANDARD">Standard</option>
-                              <option value="PREMIUM">Premium</option>
+                              <option value="PACK_200">200 pack (₹799 + GST)</option>
+                              <option value="PACK_500">500 pack (₹1,299 + GST)</option>
+                              <option value="PACK_1000">1,000 pack (₹1,499 + GST)</option>
                             </select>
                             <input
                               type="number"
@@ -691,6 +724,19 @@ export default function AdminPage() {
 
                     {activeTab === 'info' && (
                       <div style={{ display: 'grid', gap: 14, maxWidth: 420 }}>
+                        <LabeledRow label="Company GSTIN">
+                          <input
+                            key={`${selectedClient.id}-${selectedClient.gstin ?? ''}`}
+                            defaultValue={selectedClient.gstin ?? ''}
+                            placeholder="15-character GSTIN"
+                            maxLength={15}
+                            onBlur={(e) => {
+                              const v = e.target.value.trim().toUpperCase();
+                              if (v !== (selectedClient.gstin ?? '')) updateClient(selectedClient.id, { gstin: v });
+                            }}
+                            style={{ ...inputSm, width: 180, textTransform: 'uppercase' }}
+                          />
+                        </LabeledRow>
                         <LabeledRow label="Approval">
                           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <input
@@ -726,6 +772,29 @@ export default function AdminPage() {
                     )}
                   </>
                 )}
+              </div>
+            </div>
+          </>
+        )}
+
+        {!isSuperAdmin && me?.role === 'CLIENT_ADMIN' && (
+          <>
+            <h2 style={{ marginTop: 16 }}>Company GSTIN</h2>
+            <div className="card">
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
+                Used to check each invoice is billed to you and that CGST/SGST vs IGST matches the vendor&apos;s and your state.
+                One GSTIN per account — a different GSTIN needs its own subscription and login.
+              </p>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  value={ownGstinInput}
+                  onChange={(e) => setOwnGstinInput(e.target.value.toUpperCase())}
+                  placeholder="15-character GSTIN"
+                  maxLength={15}
+                  style={{ ...inputSm, width: 220 }}
+                />
+                <button className="btn btn-primary btn-sm" onClick={saveOwnGstin}>Save</button>
+                {ownGstinMsg && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{ownGstinMsg}</span>}
               </div>
             </div>
           </>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession, createSessionCookie, SESSION_COOKIE } from '@/lib/auth';
-import { verifyRazorpaySignature, PLAN_INVOICE_LIMIT } from '@/lib/razorpay';
+import { verifyRazorpaySignature, PLAN_INVOICE_LIMIT, normalizeTier } from '@/lib/razorpay';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -27,6 +27,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unknown order' }, { status: 404 });
   }
 
+  // Top-up: add the purchased invoices to the current period; plan, status and period
+  // dates are untouched. (Idempotent: a repeat call for an already-PAID order does nothing.)
+  if (payment.kind === 'TOPUP') {
+    if (payment.status !== 'PAID') {
+      await prisma.payment.update({
+        where: { id: payment.id },
+        data: { razorpayPaymentId: razorpay_payment_id, status: 'PAID' },
+      });
+      await prisma.client.update({
+        where: { id: session.clientId },
+        data: { topUpInvoices: { increment: payment.topUpInvoices } },
+      });
+    }
+    return NextResponse.json({ ok: true, topUp: payment.topUpInvoices });
+  }
+
   const periodStart = new Date();
   const periodEnd = new Date(periodStart.getTime() + THIRTY_DAYS_MS);
 
@@ -35,16 +51,17 @@ export async function POST(req: NextRequest) {
     data: { razorpayPaymentId: razorpay_payment_id, status: 'PAID', periodStart, periodEnd },
   });
 
-  // The plan paid for here (possibly chosen fresh at this checkout, via create-order's
-  // planTier body param) is what actually takes effect — not whatever the client row
-  // was defaulted to at signup/trial.
+  // The pack paid for here (possibly chosen fresh at this checkout, via create-order's
+  // planTier body param) is what takes effect. A new period also resets any top-up.
+  const tier = normalizeTier(payment.planTier);
   await prisma.client.update({
     where: { id: session.clientId },
     data: {
       status: 'ACTIVE',
       currentPeriodEnd: periodEnd,
-      planTier: payment.planTier,
-      invoiceLimit: PLAN_INVOICE_LIMIT[payment.planTier as 'STANDARD' | 'PREMIUM'],
+      planTier: tier,
+      invoiceLimit: PLAN_INVOICE_LIMIT[tier],
+      topUpInvoices: 0,
       trialEndsAt: null,
       graceEndsAt: null,
     },

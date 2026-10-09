@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Header, Footer } from '@/components/Chrome';
+import { planLabel } from '@/lib/plan-labels';
+import { invoiceWarnings } from '@/lib/gst-checks';
 import { SupportWidget } from '@/components/SupportWidget';
 
 interface LineItem {
@@ -28,6 +30,7 @@ interface Invoice {
   id: string;
   invoiceNumber: string;
   invoiceDate: string | null;
+  buyerGstin?: string | null;
   poNumber: string | null;
   vendorGstin: string | null;
   billToAddress: string | null;
@@ -50,6 +53,7 @@ interface Invoice {
 interface ClientRow {
   id: string;
   name: string;
+  gstin?: string | null;
 }
 
 interface SessionUser {
@@ -65,6 +69,7 @@ interface SessionUser {
   planTier?: string | null;
   currentPeriodEnd?: string | null;
   invoiceLimit?: number | null;
+  clientGstin?: string | null;
 }
 
 function daysLeft(iso: string | null | undefined): number {
@@ -173,6 +178,9 @@ export default function Home() {
   useEffect(() => { if (user?.role === 'SUPER_ADMIN') loadClients(); }, [user]);
   useEffect(() => { if (clientId) loadInvoices(clientId); }, [clientId, statusFilter, dateFilter]);
 
+  // The client's own GSTIN: a client login carries it; Trustline admin picks a client.
+  const ownGstin = user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.gstin ?? null : user?.clientGstin ?? null;
+  const warningsFor = (inv: Invoice) => invoiceWarnings(inv, ownGstin);
   const [pageImgs, setPageImgs] = useState<{ id: string; pageNumber: number }[]>([]);
   const [reextracting, setReextracting] = useState(false);
 
@@ -328,7 +336,7 @@ export default function Home() {
         {user && user.role !== 'SUPER_ADMIN' && (user.clientStatus === 'ACTIVE' || user.subscriptionOverride) && (
           <div style={{ background: '#f2f6fb', border: '1px solid #d5e0ee', borderRadius: 8, padding: '10px 14px', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span>
-              Plan: <strong>{user.planTier ?? '—'}</strong>
+              Plan: <strong>{user.planTier ? planLabel(user.planTier) : '—'}</strong>
               {user.subscriptionOverride
                 ? ' · Complimentary access'
                 : user.currentPeriodEnd
@@ -496,7 +504,17 @@ export default function Home() {
                     <td>{inv.vendor?.name ?? '—'}</td>
                     <td>{inv.invoiceDate ?? '—'}</td>
                     <td>₹{inv.totalAmount ?? '—'}</td>
-                    <td><span className={`badge ${STATUS_CLASS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span></td>
+                    <td>
+                      <span className={`badge ${STATUS_CLASS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span>
+                      {inv.status !== 'EXPORTED' && warningsFor(inv).length > 0 && (
+                        <span
+                          title={warningsFor(inv).join('\n')}
+                          style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, background: '#fff6e5', color: '#9a6700', border: '1px solid #f1d59b', borderRadius: 10, padding: '1px 7px' }}
+                        >
+                          ⚠ {warningsFor(inv).length}
+                        </span>
+                      )}
+                    </td>
                     <td style={{ display: 'flex', gap: 6 }}>
                       {(inv.status === 'APPROVED' || inv.status === 'EXPORTED') && (
                         <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); exportExcel(inv.id); }}>
@@ -548,6 +566,21 @@ export default function Home() {
               </div>
             )}
             <div style={{ minWidth: 0 }}>
+            {(() => {
+              const w = warningsFor(selected);
+              return w.length > 0 ? (
+                <div style={{ margin: '16px 0 0', padding: '10px 14px', background: '#fff6e5', border: '1px solid #f1d59b', borderRadius: 8, fontSize: 13 }}>
+                  <strong>Please check ({w.length})</strong>
+                  <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                    {w.map((t, i) => <li key={i} style={{ marginBottom: 3 }}>{t}</li>)}
+                  </ul>
+                </div>
+              ) : (
+                <div style={{ margin: '16px 0 0', padding: '8px 14px', background: '#eaf7ee', border: '1px solid #b7e1c1', borderRadius: 8, fontSize: 13 }}>
+                  ✓ Totals, tax and GSTIN checks passed{ownGstin ? '' : ' (add your company GSTIN to also check billing and CGST/SGST vs IGST)'}
+                </div>
+              );
+            })()}
             <div className="detail-grid">
               <div><div className="field-label">Vendor</div><div className="field-value">{selected.vendor?.name ?? '—'}</div></div>
               <div><div className="field-label">Vendor GSTIN</div><div className="field-value">{selected.vendorGstin ?? '—'}</div></div>

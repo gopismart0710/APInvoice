@@ -62,10 +62,11 @@ export async function POST(req: NextRequest) {
     }
     const periodStart = getUsagePeriodStart(client);
     if (!client.subscriptionOverride && client.invoiceLimit != null && periodStart) {
+      const allowed = client.invoiceLimit + (client.topUpInvoices ?? 0);
       const usedThisPeriod = await prisma.invoice.count({ where: { clientId, createdAt: { gte: periodStart } } });
-      if (usedThisPeriod >= client.invoiceLimit) {
+      if (usedThisPeriod >= allowed) {
         return NextResponse.json(
-          { error: `You've reached your plan's limit of ${client.invoiceLimit} invoices this period. Upgrade to Premium or wait for renewal.` },
+          { error: `You've used all ${allowed} invoices for this period. Buy a top-up or upgrade your pack on the Billing page, or wait for renewal.` },
           { status: 402 },
         );
       }
@@ -99,7 +100,8 @@ export async function POST(req: NextRequest) {
     await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: true });
 
     const vendor = await resolveVendor(clientId, merged.vendorGstin, merged.vendorName);
-    const gstinMatch = ownGstin ? crossCheckBuyerGstin(merged.buyerGstin, ownGstin) : null;
+    const ownForCheck = ownGstin || client.gstin || '';
+    const gstinMatch = ownForCheck ? crossCheckBuyerGstin(merged.buyerGstin, ownForCheck) : null;
 
     const matchedLineItems = await matchLineItems(
       clientId,

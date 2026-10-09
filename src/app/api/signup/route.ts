@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { hashPassword, createSessionCookie, SESSION_COOKIE } from '@/lib/auth';
-import { PLAN_INVOICE_LIMIT } from '@/lib/razorpay';
+import { PLAN_INVOICE_LIMIT, normalizeTier } from '@/lib/razorpay';
+import { isValidGstin } from '@/lib/gst-checks';
 import { TRIAL_DAYS, DAY_MS } from '@/lib/subscription';
 
 /**
@@ -14,7 +15,7 @@ import { TRIAL_DAYS, DAY_MS } from '@/lib/subscription';
  * features regardless. Logs the new admin straight in, same as a normal login.
  */
 export async function POST(req: NextRequest) {
-  const { companyName, adminName, email, phone, password, planTier } = await req.json();
+  const { companyName, adminName, email, phone, password, planTier, gstin } = await req.json();
 
   if (!companyName || !adminName || !email || !phone || !password) {
     return NextResponse.json(
@@ -22,7 +23,11 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
-  const plan = planTier === 'PREMIUM' ? 'PREMIUM' : 'STANDARD';
+  const plan = normalizeTier(planTier);
+  const ownGstin = String(gstin ?? '').trim().toUpperCase();
+  if (ownGstin && !isValidGstin(ownGstin)) {
+    return NextResponse.json({ error: 'That GSTIN is not valid — check it, or leave it blank and add it later.' }, { status: 400 });
+  }
   const normalizedEmail = String(email).toLowerCase().trim();
 
   const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } });
@@ -39,6 +44,7 @@ export async function POST(req: NextRequest) {
       status: 'TRIAL',
       planTier: plan,
       invoiceLimit: PLAN_INVOICE_LIMIT[plan],
+      gstin: ownGstin || null,
       billingEmail: normalizedEmail,
       billingPhone: String(phone).trim(),
       trialEndsAt,

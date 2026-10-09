@@ -25,6 +25,7 @@ export async function GET() {
   let planTier: string | null = null;
   let currentPeriodEnd: string | null = null;
   let invoiceLimit: number | null = null;
+  let clientGstin: string | null = null;
   let liveClient: Awaited<ReturnType<typeof prisma.client.findUnique>> = null;
   if (session.clientId) {
     let client = await prisma.client.findUnique({ where: { id: session.clientId } });
@@ -33,6 +34,7 @@ export async function GET() {
     planTier = client?.planTier ?? null;
     currentPeriodEnd = client?.currentPeriodEnd?.toISOString() ?? null;
     invoiceLimit = client?.invoiceLimit ?? null;
+    clientGstin = client?.gstin ?? null;
     subscriptionOverride = client?.subscriptionOverride ?? false;
     clientName = client?.name ?? null;
     clientStatus = (client?.status as typeof clientStatus) ?? clientStatus;
@@ -52,6 +54,7 @@ export async function GET() {
         planTier,
         currentPeriodEnd,
         invoiceLimit,
+        clientGstin,
         // What the login cookie itself says (the live values are the fields above) — if
         // these two differ the cookie was stale; handy when diagnosing a lock-out.
         sessionClientStatus: session.clientStatus ?? null,

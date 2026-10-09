@@ -3,33 +3,43 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-type PlanTier = 'STANDARD' | 'PREMIUM';
+type PlanTier = 'PACK_200' | 'PACK_500' | 'PACK_1000';
 
-// GST-inclusive — must match PLAN_PRICES_WITH_GST in src/lib/razorpay.ts (1999/4999 base
-// + 18% GST, rounded), since this is what they'll actually be charged once they subscribe.
-const PLANS: { tier: PlanTier; price: number; tagline: string; features: string[] }[] = [
+// GST-inclusive — must match PLAN_PRICES_WITH_GST in src/lib/razorpay.ts (799/1299/1499
+// base + 18% GST, rounded), since this is what they'll actually be charged once they subscribe.
+const PLANS: { tier: PlanTier; price: number; label: string; tagline: string; features: string[] }[] = [
   {
-    tier: 'STANDARD',
-    price: 2359,
-    tagline: 'For single-store retailers getting started',
-    features: ['Up to 200 invoices / month', 'Excel export', 'Item & Vendor master'],
+    tier: 'PACK_200',
+    price: 943,
+    label: '200 invoices / month',
+    tagline: 'For small stores getting started',
+    features: ['200 invoices every 30 days', 'Excel export', 'Item & Vendor master'],
   },
   {
-    tier: 'PREMIUM',
-    price: 5899,
-    tagline: 'For larger operations needing more volume',
-    features: ['Unlimited invoices', 'Excel export', 'Item & Vendor master', 'ERP integration (coming soon)'],
+    tier: 'PACK_500',
+    price: 1533,
+    label: '500 invoices / month',
+    tagline: 'For growing stores',
+    features: ['500 invoices every 30 days', 'Excel export', 'Item & Vendor master'],
+  },
+  {
+    tier: 'PACK_1000',
+    price: 1769,
+    label: '1,000 invoices / month',
+    tagline: 'For high-volume stores',
+    features: ['1,000 invoices every 30 days', 'Excel export', 'Item & Vendor master', 'Top-ups: +100 invoices any time'],
   },
 ];
 
 export default function SignupPage() {
   const router = useRouter();
-  const [planTier, setPlanTier] = useState<PlanTier>('STANDARD');
+  const [planTier, setPlanTier] = useState<PlanTier>('PACK_200');
   const [companyName, setCompanyName] = useState('');
   const [adminName, setAdminName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [gstin, setGstin] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -41,7 +51,7 @@ export default function SignupPage() {
       const res = await fetch('/api/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ companyName, adminName, email, phone, password, planTier }),
+        body: JSON.stringify({ companyName, adminName, email, phone, password, planTier, gstin }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -66,14 +76,14 @@ export default function SignupPage() {
         billing page once you're ready.
       </p>
 
-      <div style={{ display: 'flex', gap: 12, marginBottom: 24 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
         {PLANS.map((p) => (
           <button
             key={p.tier}
             type="button"
             onClick={() => setPlanTier(p.tier)}
             style={{
-              flex: 1,
+              flex: '1 1 160px',
               textAlign: 'left',
               padding: 16,
               borderRadius: 10,
@@ -82,8 +92,8 @@ export default function SignupPage() {
               cursor: 'pointer',
             }}
           >
-            <div style={{ fontWeight: 700 }}>{p.tier}</div>
-            <div style={{ fontSize: 22, fontWeight: 700, margin: '4px 0' }}>₹{p.price}<span style={{ fontSize: 13, fontWeight: 400 }}>/mo</span></div>
+            <div style={{ fontWeight: 700 }}>{p.label}</div>
+            <div style={{ fontSize: 22, fontWeight: 700, margin: '4px 0' }}>₹{p.price}<span style={{ fontSize: 13, fontWeight: 400 }}>/mo incl. GST</span></div>
             <div style={{ fontSize: 12, color: '#666', marginBottom: 8 }}>{p.tagline}</div>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: '#444' }}>
               {p.features.map((f) => (
@@ -102,6 +112,7 @@ export default function SignupPage() {
         <input placeholder="Your name" value={adminName} onChange={(e) => setAdminName(e.target.value)} required style={inputStyle} />
         <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required style={inputStyle} />
         <input type="tel" placeholder="Phone number" value={phone} onChange={(e) => setPhone(e.target.value)} required style={inputStyle} />
+        <input placeholder="Company GSTIN (optional — enables GST checks)" value={gstin} onChange={(e) => setGstin(e.target.value.toUpperCase())} maxLength={15} style={inputStyle} />
         <input type="password" placeholder="Choose a password" value={password} onChange={(e) => setPassword(e.target.value)} required style={inputStyle} />
 
         {error && <div style={{ color: '#b00020', fontSize: 13 }}>{error}</div>}

@@ -20,9 +20,11 @@ model Client {
   createdAt         DateTime      @default(now())
 
   // --- Subscription / billing (self-signup, Razorpay-backed) ---
-  planTier          PlanTier      @default(STANDARD)
+  planTier          PlanTier      @default(PACK_200)
   status            ClientStatus  @default(TRIAL)      // TRIAL at signup; ACTIVE once paid
-  invoiceLimit      Int?                              // per billing period; null = unlimited (Premium)
+  invoiceLimit      Int?                              // invoices included per 30-day period (the pack size)
+  gstin             String?                           // the client's OWN GSTIN (one per account); used for GST/tax-type checks
+  topUpInvoices     Int           @default(0)         // extra invoices bought this period; reset to 0 on each new period payment
   billingEmail      String?
   billingPhone      String?
   currentPeriodEnd  DateTime?                          // null until first payment; null-and-ACTIVE never happens
@@ -39,8 +41,11 @@ model Client {
 }
 
 enum PlanTier {
-  STANDARD  // invoice-volume capped, no ERP integration
-  PREMIUM   // unlimited invoices + ERP integration (coming soon)
+  STANDARD  // legacy — now treated as PACK_200
+  PREMIUM   // legacy — now treated as PACK_1000
+  PACK_200
+  PACK_500
+  PACK_1000
 }
 
 enum ClientStatus {
@@ -61,6 +66,8 @@ model Payment {
   razorpayPaymentId String?
   amount            Int                               // paise
   planTier          PlanTier
+  kind              String        @default("PLAN")   // PLAN | TOPUP
+  topUpInvoices     Int           @default(0)          // invoices added, for a TOPUP payment
   status            PaymentStatus @default(CREATED)
   method            PaymentMethod @default(RAZORPAY)
   referenceNote     String?                            // UTR / bank reference, for BANK_TRANSFER entries

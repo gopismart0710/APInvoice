@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
-import { matchLineItems, resolveVendor } from '@/lib/itemMatch';
+import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
 import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
 import { syncClientLifecycle } from '@/lib/subscription-server';
 
@@ -38,8 +38,9 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     const periodStart = getUsagePeriodStart(client);
     if (!client.subscriptionOverride && client.invoiceLimit != null && periodStart) {
       const used = await prisma.invoice.count({ where: { clientId: client.id, createdAt: { gte: periodStart } } });
-      if (used > client.invoiceLimit) {
-        return NextResponse.json({ error: `You've reached your plan's limit of ${client.invoiceLimit} invoices this period.` }, { status: 402 });
+      const allowed = client.invoiceLimit + (client.topUpInvoices ?? 0);
+      if (used > allowed) {
+        return NextResponse.json({ error: `You've used all ${allowed} invoices for this period. Buy a top-up or upgrade your pack on the Billing page.` }, { status: 402 });
       }
     }
   }
@@ -110,6 +111,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
         poNumber: merged.poNumber,
         vendorGstin: merged.vendorGstin,
         buyerGstin: merged.buyerGstin,
+        buyerGstinMatched: client.gstin ? crossCheckBuyerGstin(merged.buyerGstin, client.gstin) : null,
         billToAddress: merged.billToAddress,
         shipToAddress: merged.shipToAddress,
         taxableAmount: merged.taxableAmount,

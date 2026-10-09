@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Script from 'next/script';
 import { Header, Footer } from '@/components/Chrome';
 import { SupportWidget } from '@/components/SupportWidget';
+import { PackTier, normalizeTier, planLabel } from '@/lib/plan-labels';
 
 declare global {
   interface Window {
@@ -14,9 +15,10 @@ declare global {
 interface BillingInfo {
   client: {
     name: string;
-    planTier: 'STANDARD' | 'PREMIUM';
+    planTier: string;
     status: string;
     invoiceLimit: number | null;
+    topUpInvoices?: number;
     currentPeriodEnd: string | null;
     trialEndsAt: string | null;
     graceEndsAt: string | null;
@@ -24,7 +26,10 @@ interface BillingInfo {
   };
   access: 'FULL' | 'GRACE' | 'LOCKED';
   price: number;
-  planPrices: Record<'STANDARD' | 'PREMIUM', number>;
+  planPrices: Record<PackTier, number>;
+  planLimits: Record<PackTier, number>;
+  packTiers: PackTier[];
+  topUp: { size: number; priceWithGst: number; maxUnits: number };
   invoicesThisPeriod: number;
   payments: { id: string; amount: number; status: string; method?: string; createdAt: string; periodEnd: string | null }[];
 }
@@ -39,7 +44,8 @@ export default function BillingPage() {
   const [me, setMe] = useState<{ name: string; email?: string; role?: string; clientId?: string | null; clientName?: string | null } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [chosenPlan, setChosenPlan] = useState<'STANDARD' | 'PREMIUM' | null>(null);
+  const [chosenPlan, setChosenPlan] = useState<PackTier | null>(null);
+  const [topUpUnits, setTopUpUnits] = useState(1);
 
   useEffect(() => {
     fetch('/api/billing', { cache: 'no-store' })
@@ -59,14 +65,14 @@ export default function BillingPage() {
       .catch(() => {});
   }, []);
 
-  async function pay(planTier?: 'STANDARD' | 'PREMIUM') {
+  async function pay(planTier?: PackTier, topUp?: { units: number }) {
     setError('');
     setLoading(true);
     try {
       const res = await fetch('/api/billing/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ planTier }),
+        body: JSON.stringify(topUp ? { kind: 'TOPUP', units: topUp.units } : { planTier }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -84,7 +90,7 @@ export default function BillingPage() {
         amount: data.amount,
         currency: data.currency,
         name: 'TInvoice',
-        description: 'Subscription payment',
+        description: topUp ? 'Invoice top-up' : 'Subscription payment',
         order_id: data.orderId,
         prefill: { name: data.companyName, email: data.email, contact: data.phone },
         theme: { color: '#0b2545' },
@@ -95,7 +101,7 @@ export default function BillingPage() {
             body: JSON.stringify(response),
           });
           if (verifyRes.ok) {
-            window.location.href = '/';
+            window.location.href = topUp ? '/billing' : '/';
           } else {
             const d = await verifyRes.json();
             setError(d.error || 'Payment verification failed. Contact support.');
@@ -110,6 +116,8 @@ export default function BillingPage() {
       setLoading(false);
     }
   }
+
+  const currentTier: PackTier = normalizeTier(info?.client.planTier);
 
   return (
     <>
@@ -134,9 +142,9 @@ export default function BillingPage() {
         {info && (
           <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
             <Row label="Company" value={info.client.name} />
-            <Row label="Plan" value={info.client.planTier} />
+            <Row label="Plan" value={planLabel(info.client.planTier)} />
             <Row label="Status" value={info.client.status.replace('_', ' ')} />
-            <Row label="Invoices used this period" value={`${info.invoicesThisPeriod}${info.client.invoiceLimit ? ` / ${info.client.invoiceLimit}` : ' (unlimited)'}`} />
+            <Row label="Invoices used this period" value={info.client.invoiceLimit ? `${info.invoicesThisPeriod} / ${info.client.invoiceLimit + (info.client.topUpInvoices ?? 0)}${info.client.topUpInvoices ? ` (incl. ${info.client.topUpInvoices} top-up)` : ''}` : `${info.invoicesThisPeriod} (unlimited)`} />
             {info.client.status === 'ACTIVE' && (
               <Row label="Renews / expires" value={info.client.currentPeriodEnd ? new Date(info.client.currentPeriodEnd).toLocaleDateString() : '—'} />
             )}
@@ -184,7 +192,7 @@ export default function BillingPage() {
               <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
                 <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Choose a plan to subscribe</p>
                 <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
-                  {(['STANDARD', 'PREMIUM'] as const).map((tier) => (
+                  {info.packTiers.map((tier) => (
                     <button
                       key={tier}
                       type="button"
@@ -194,22 +202,22 @@ export default function BillingPage() {
                         textAlign: 'left',
                         padding: 10,
                         borderRadius: 8,
-                        border: (chosenPlan ?? info.client.planTier) === tier ? '2px solid #0b2545' : '1px solid #ddd',
-                        background: (chosenPlan ?? info.client.planTier) === tier ? '#f2f6fb' : '#fff',
+                        border: (chosenPlan ?? currentTier) === tier ? '2px solid #0b2545' : '1px solid #ddd',
+                        background: (chosenPlan ?? currentTier) === tier ? '#f2f6fb' : '#fff',
                         cursor: 'pointer',
                       }}
                     >
-                      <div style={{ fontWeight: 700, fontSize: 13 }}>{tier}</div>
-                      <div style={{ fontSize: 15, fontWeight: 700 }}>₹{info.planPrices[tier]}<span style={{ fontSize: 11, fontWeight: 400 }}>/mo</span></div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{info.planLimits[tier]} invoices</div>
+                      <div style={{ fontSize: 15, fontWeight: 700 }}>₹{info.planPrices[tier]}<span style={{ fontSize: 11, fontWeight: 400 }}>/month incl. GST</span></div>
                     </button>
                   ))}
                 </div>
                 <button
-                  onClick={() => pay(chosenPlan ?? info.client.planTier)}
+                  onClick={() => pay(chosenPlan ?? currentTier)}
                   disabled={loading}
                   style={{ padding: '10px 16px', borderRadius: 8, background: '#0b2545', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}
                 >
-                  {loading ? 'Processing…' : `Pay ₹${info.planPrices[chosenPlan ?? info.client.planTier]} & subscribe`}
+                  {loading ? 'Processing…' : `Pay ₹${info.planPrices[chosenPlan ?? currentTier]} & subscribe`}
                 </button>
               </div>
             )}
@@ -218,8 +226,8 @@ export default function BillingPage() {
               <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
                 <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Renew or change plan</p>
                 <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
-                  {(['STANDARD', 'PREMIUM'] as const).map((tier) => {
-                    const sel = (chosenPlan ?? info.client.planTier) === tier;
+                  {info.packTiers.map((tier) => {
+                    const sel = (chosenPlan ?? currentTier) === tier;
                     return (
                       <button
                         key={tier}
@@ -227,26 +235,49 @@ export default function BillingPage() {
                         onClick={() => setChosenPlan(tier)}
                         style={{ flex: 1, textAlign: 'left', padding: 10, borderRadius: 8, border: sel ? '2px solid #0b2545' : '1px solid #ddd', background: sel ? '#f2f6fb' : '#fff', cursor: 'pointer' }}
                       >
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>{tier}{tier === info.client.planTier ? ' (current)' : ''}</div>
-                        <div style={{ fontSize: 15, fontWeight: 700 }}>₹{info.planPrices[tier]}<span style={{ fontSize: 11, fontWeight: 400 }}>/mo</span></div>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>{info.planLimits[tier]} invoices{tier === currentTier ? ' (current)' : ''}</div>
+                        <div style={{ fontSize: 15, fontWeight: 700 }}>₹{info.planPrices[tier]}<span style={{ fontSize: 11, fontWeight: 400 }}>/month incl. GST</span></div>
                       </button>
                     );
                   })}
                 </div>
                 <button
-                  onClick={() => pay(chosenPlan ?? info.client.planTier)}
+                  onClick={() => pay(chosenPlan ?? currentTier)}
                   disabled={loading}
                   style={{ padding: '10px 16px', borderRadius: 8, background: '#0b2545', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}
                 >
                   {loading
                     ? 'Processing…'
-                    : (chosenPlan ?? info.client.planTier) === info.client.planTier
-                      ? `Renew early — pay ₹${info.planPrices[chosenPlan ?? info.client.planTier]}`
-                      : `Switch to ${chosenPlan} — pay ₹${info.planPrices[chosenPlan ?? info.client.planTier]}`}
+                    : (chosenPlan ?? currentTier) === currentTier
+                      ? `Renew early — pay ₹${info.planPrices[chosenPlan ?? currentTier]}`
+                      : `Switch to ${chosenPlan ? info.planLimits[chosenPlan] : ''}-invoice pack — pay ₹${info.planPrices[chosenPlan ?? currentTier]}`}
                 </button>
                 <p style={{ margin: '8px 0 0', fontSize: 11, color: '#666' }}>
-                  Each payment starts a fresh 30-day period from today, on the plan you pick.
+                  Each plan payment starts a fresh 30-day period from today (unused invoices and top-ups do not carry over).
                 </p>
+              </div>
+            )}
+
+            {!info.client.subscriptionOverride && info.client.status === 'ACTIVE' && info.client.invoiceLimit != null && (
+              <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
+                <p style={{ margin: '0 0 6px', fontSize: 13, fontWeight: 600 }}>Need more invoices this month?</p>
+                <p style={{ margin: '0 0 10px', fontSize: 12, color: '#555' }}>
+                  Add {info.topUp.size} invoices for ₹{info.topUp.priceWithGst} (incl. GST). Top-up invoices are valid until your current period ends.
+                </p>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <select value={topUpUnits} onChange={(e) => setTopUpUnits(Number(e.target.value))} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #ccc' }}>
+                    {Array.from({ length: info.topUp.maxUnits }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>+{n * info.topUp.size} invoices</option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={() => pay(undefined, { units: topUpUnits })}
+                    disabled={loading}
+                    style={{ padding: '10px 16px', borderRadius: 8, background: '#0b2545', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}
+                  >
+                    {loading ? 'Processing…' : `Buy top-up — pay ₹${info.topUp.priceWithGst * topUpUnits}`}
+                  </button>
+                </div>
               </div>
             )}
 

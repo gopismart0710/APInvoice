@@ -24,8 +24,12 @@ export async function GET() {
   const statusCounts: Record<string, number> = { TRIAL: 0, GRACE_PERIOD: 0, PENDING_PAYMENT: 0, ACTIVE: 0, SUSPENDED: 0 };
   for (const row of byStatus) statusCounts[row.status] = row._count._all;
 
-  const planCounts: Record<string, number> = { STANDARD: 0, PREMIUM: 0 };
-  for (const row of byPlan) planCounts[row.planTier] = row._count._all;
+  const planCounts: Record<string, number> = { PACK_200: 0, PACK_500: 0, PACK_1000: 0 };
+  // Older rows may still say STANDARD / PREMIUM — count them under the pack they map to.
+  for (const row of byPlan) {
+    const key = row.planTier === 'PREMIUM' ? 'PACK_1000' : row.planTier === 'STANDARD' ? 'PACK_200' : row.planTier;
+    planCounts[key] = (planCounts[key] ?? 0) + row._count._all;
+  }
 
   return NextResponse.json(
     { totalClients, statusCounts, planCounts, invoicesThisMonth },

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { PLAN_INVOICE_LIMIT, normalizeTier } from '@/lib/razorpay';
+import { isValidGstin } from '@/lib/gst-checks';
 
 /**
  * PATCH /api/clients/:id — SUPER_ADMIN only. This is what makes "requires approval"
@@ -22,7 +24,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   // Subscription overrides — SUPER_ADMIN only, for manual account management (e.g. a
   // client who paid outside Razorpay, a comped account, or a support override).
-  if (body.planTier && ['STANDARD', 'PREMIUM'].includes(body.planTier)) data.planTier = body.planTier;
+  if (body.planTier && ['PACK_200', 'PACK_500', 'PACK_1000', 'STANDARD', 'PREMIUM'].includes(body.planTier)) {
+    const tier = normalizeTier(body.planTier);
+    data.planTier = tier;
+    // Changing the pack also sets its invoice allowance, unless the admin set one explicitly.
+    if (body.invoiceLimit === undefined) data.invoiceLimit = PLAN_INVOICE_LIMIT[tier];
+  }
+  if (typeof body.gstin === 'string') {
+    const g = body.gstin.trim().toUpperCase();
+    if (g && !isValidGstin(g)) return NextResponse.json({ error: 'That GSTIN is not valid (15 characters, correct state code and check digit).' }, { status: 400 });
+    data.gstin = g || null;
+  }
+  if (typeof body.topUpInvoices === 'number' && body.topUpInvoices >= 0) data.topUpInvoices = Math.floor(body.topUpInvoices);
   if (body.status && ['TRIAL', 'GRACE_PERIOD', 'PENDING_PAYMENT', 'ACTIVE', 'SUSPENDED'].includes(body.status)) data.status = body.status;
   if (typeof body.subscriptionOverride === 'boolean') data.subscriptionOverride = body.subscriptionOverride;
   if (body.invoiceLimit === null || typeof body.invoiceLimit === 'number') data.invoiceLimit = body.invoiceLimit;

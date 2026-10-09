@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { PLAN_INVOICE_LIMIT } from '@/lib/razorpay';
+import { PLAN_INVOICE_LIMIT, TOPUP_SIZE, normalizeTier } from '@/lib/razorpay';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -21,8 +21,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
   }
 
-  const { planTier, amountRupees, periodDays, referenceNote } = await req.json();
-  const plan = planTier === 'PREMIUM' ? 'PREMIUM' : 'STANDARD';
+  const { planTier, amountRupees, periodDays, referenceNote, kind, units } = await req.json();
+  const plan = normalizeTier(planTier);
   const amount = Number(amountRupees);
   if (!amount || amount <= 0) {
     return NextResponse.json({ error: 'A positive payment amount (in rupees) is required' }, { status: 400 });
@@ -31,6 +31,29 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const client = await prisma.client.findUnique({ where: { id: params.id } });
   if (!client) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+
+  // Top-up paid by bank transfer: add invoices to the current period, leave the plan alone.
+  if (kind === 'TOPUP') {
+    if (client.status !== 'ACTIVE') {
+      return NextResponse.json({ error: 'Top-ups can only be added to an Active client.' }, { status: 409 });
+    }
+    const n = Math.min(Math.max(Math.floor(Number(units) || 1), 1), 50);
+    const topPayment = await prisma.payment.create({
+      data: {
+        clientId: client.id,
+        amount: Math.round(amount * 100),
+        planTier: normalizeTier(client.planTier),
+        kind: 'TOPUP',
+        topUpInvoices: n * TOPUP_SIZE,
+        status: 'PAID',
+        method: 'BANK_TRANSFER',
+        referenceNote: referenceNote ? String(referenceNote).trim() : null,
+        recordedBy: session.userId,
+      },
+    });
+    const upd = await prisma.client.update({ where: { id: client.id }, data: { topUpInvoices: { increment: n * TOPUP_SIZE } } });
+    return NextResponse.json({ client: upd, payment: topPayment });
+  }
 
   const periodStart = new Date();
   const periodEnd = new Date(periodStart.getTime() + days * DAY_MS);
@@ -55,6 +78,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       status: 'ACTIVE',
       planTier: plan,
       invoiceLimit: PLAN_INVOICE_LIMIT[plan],
+      topUpInvoices: 0,
       currentPeriodEnd: periodEnd,
       trialEndsAt: null,
       graceEndsAt: null,

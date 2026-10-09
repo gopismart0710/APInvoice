@@ -1,28 +1,35 @@
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
 
-// Plan prices, in rupees. Change here (and tell SUPER_ADMIN overrides are per-client, not
-// per-plan, so this is the default sticker price for new signups/renewals).
-export const PLAN_PRICES: Record<'STANDARD' | 'PREMIUM', number> = {
-  STANDARD: 1999,
-  PREMIUM: 4999,
+import { PackTier, PACK_TIERS, PACK_INVOICES, normalizeTier } from '@/lib/plan-labels';
+export { PACK_TIERS, normalizeTier };
+export type { PackTier };
+
+// Pack prices, in rupees, BEFORE GST. 30-day validity, no rollover. Change here — every
+// amount charged via Razorpay and every price shown on /billing derives from these.
+export const PLAN_PRICES: Record<PackTier, number> = {
+  PACK_200: 799,
+  PACK_500: 1299,
+  PACK_1000: 1499,
 };
 
-// GST on SaaS subscriptions in India — added on top of the sticker price above, and
-// charged as one GST-inclusive total (no separate breakup shown at checkout). Change
-// the rate here if it ever moves; every amount actually charged via Razorpay (signup,
-// create-order) and every price shown on /billing and /signup derives from this.
+// GST on SaaS subscriptions in India — added on top of the price above, and charged as
+// one GST-inclusive total (no separate breakup shown at checkout).
 export const GST_RATE = 0.18;
 
-export const PLAN_PRICES_WITH_GST: Record<'STANDARD' | 'PREMIUM', number> = {
-  STANDARD: Math.round(PLAN_PRICES.STANDARD * (1 + GST_RATE)),
-  PREMIUM: Math.round(PLAN_PRICES.PREMIUM * (1 + GST_RATE)),
+export const PLAN_PRICES_WITH_GST: Record<PackTier, number> = {
+  PACK_200: Math.round(PLAN_PRICES.PACK_200 * (1 + GST_RATE)),
+  PACK_500: Math.round(PLAN_PRICES.PACK_500 * (1 + GST_RATE)),
+  PACK_1000: Math.round(PLAN_PRICES.PACK_1000 * (1 + GST_RATE)),
 };
 
-export const PLAN_INVOICE_LIMIT: Record<'STANDARD' | 'PREMIUM', number | null> = {
-  STANDARD: 200,
-  PREMIUM: null, // unlimited
-};
+export const PLAN_INVOICE_LIMIT: Record<PackTier, number> = PACK_INVOICES;
+
+// Top-up: extra invoices added to the CURRENT period only (they expire with it).
+export const TOPUP_SIZE = 100;
+export const TOPUP_PRICE = 299; // before GST, per block of TOPUP_SIZE
+export const TOPUP_PRICE_WITH_GST = Math.round(TOPUP_PRICE * (1 + GST_RATE));
+export const TOPUP_MAX_UNITS = 10;
 
 let client: Razorpay | null = null;
 

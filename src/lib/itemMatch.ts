@@ -83,7 +83,7 @@ export async function matchLineItems(
             internalCode: null as string | null,
             internalDesc: null as string | null,
             matchStatus: 'UNMATCHED',
-            matchReason: sug.reason,
+            matchReason: sug.status === 'UNMATCHED' ? sug.reason : null,
             matchOptions: null as unknown,
           };
       }

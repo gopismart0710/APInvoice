@@ -1,3 +1,4 @@
+import { resolveLineTaxes } from './line-tax';
 import { GoogleGenAI, Type } from '@google/genai';
 
 // Separate Gemini key from Kanaku's — set GOOGLE_AI_API_KEY in TInvoice's own .env
@@ -45,6 +46,8 @@ export interface ExtractedPage {
 export interface MergedInvoice extends Omit<ExtractedPage, 'lineItems'> {
   lineItems: (ExtractedLineItem & { pageNumber: number })[];
   pageCount: number;
+  layout?: string;          // how line totals relate to invoice totals (see line-tax.ts)
+  layoutWarnings?: string[];
 }
 
 const EXTRACTION_PROMPT = (vendorHint?: string) => `You are an expert Indian AP (Accounts Payable) invoice parser reading ONE PAGE of a possibly multi-page invoice.
@@ -288,29 +291,17 @@ export async function extractPage(
     sgst: str(parsed.sgst),
     igst: str(parsed.igst),
     totalAmount: str(parsed.totalAmount),
-    lineItems: (parsed.lineItems ?? []).map((li: Record<string, unknown>) => {
-      const qty = parseFloat(str(li.qty).replace(/,/g, '')) || 0;
-      const rate = parseFloat(str(li.rate).replace(/,/g, '')) || 0;
-      const dis = parseFloat(str(li.discountPercent).replace(/,/g, '')) || 0;
-      const cd = parseFloat(str(li.cdPercent).replace(/,/g, '')) || 0;
-      const gross = qty * rate;
-      const discAmt = str(li.discount) ? parseFloat(str(li.discount).replace(/,/g, '')) || 0 : gross * (dis / 100) + gross * (1 - dis / 100) * (cd / 100);
-      // Fallback: if the model left taxable blank or 0, work it out from the printed Dis%/CD%.
-      let taxable = parseFloat(str(li.taxable).replace(/,/g, '')) || 0;
-      // When the scan prints Dis% or CD%, the taxable value is gross minus those discounts.
-      // The model sometimes copies the GST-inclusive Total column into taxable, so trust the
-      // calculation over the model's figure in that case.
-      const hasDiscountInfo = dis > 0 || cd > 0 || !!str(li.discount);
-      if (gross > 0 && (taxable <= 0 || hasDiscountInfo || taxable > gross)) taxable = gross - discAmt;
-      return {
+    lineItems: (parsed.lineItems ?? []).map((li: Record<string, unknown>) => ({
       vendorItemCode: str(li.vendorItemCode),
       description: str(li.description),
       hsn: str(li.hsn),
       qty: str(li.qty),
       rate: str(li.rate),
       mrp: str(li.mrp),
-      taxable: taxable > 0 ? taxable.toFixed(2) : str(li.taxable),
-      discount: discAmt > 0 ? discAmt.toFixed(2) : '',
+      // Raw model figures. Taxable and discount are resolved once the whole invoice is merged
+      // (see line-tax.ts), using the invoice's own printed totals.
+      taxable: str(li.taxable),
+      discount: str(li.discount),
       discountPercent: str(li.discountPercent),
       cdPercent: str(li.cdPercent),
       gstRate: str(li.gstRate),
@@ -318,8 +309,7 @@ export async function extractPage(
       sgst: str(li.sgst, '0'),
       igst: str(li.igst, '0'),
       total: str(li.total),
-      };
-    }),
+    })),
   };
 }
 
@@ -354,9 +344,30 @@ export async function extractMultiPageInvoice(
     return '';
   };
 
-  const lineItems = pages.flatMap((p, idx) =>
+  const rawLineItems = pages.flatMap((p, idx) =>
     p.lineItems.map((li) => ({ ...li, pageNumber: idx + 1 })),
   );
+
+  // Work out taxable and discount per line from the invoice's own printed totals.
+  const resolved = resolveLineTaxes(
+    {
+      taxableAmount: lastNonEmpty('taxableAmount'),
+      cgst: lastNonEmpty('cgst'),
+      sgst: lastNonEmpty('sgst'),
+      igst: lastNonEmpty('igst'),
+      totalAmount: lastNonEmpty('totalAmount'),
+    },
+    rawLineItems,
+  );
+  const lineItems = rawLineItems.map((li, i) => {
+    const r = resolved.lines[i];
+    return {
+      ...li,
+      taxable: r ? r.taxable.toFixed(2) : li.taxable,
+      discount: r && r.discount !== null && r.discount > 0 ? r.discount.toFixed(2) : '',
+    };
+  });
+  const layoutNote = resolved.layout;
 
   return {
     invoiceNumber: firstNonEmpty('invoiceNumber'),
@@ -374,6 +385,8 @@ export async function extractMultiPageInvoice(
     igst: lastNonEmpty('igst'),
     totalAmount: lastNonEmpty('totalAmount'),
     lineItems,
+    layout: layoutNote,
+    layoutWarnings: resolved.warnings,
     pageCount: pages.length,
   };
 }

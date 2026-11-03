@@ -71,7 +71,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     const vendor = await resolveVendor(invoice.clientId, merged.vendorGstin, merged.vendorName);
     const matched = await matchLineItems(
       invoice.clientId,
-      merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode })),
+      merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
     );
 
     // Keep the invoice number unless the new read gives a different, unused one.
@@ -88,6 +88,9 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       vendorItemCode: li.vendorItemCode,
       matchedInternalCode: matched[idx]?.internalCode,
       matched: matched[idx]?.matched ?? false,
+      matchStatus: matched[idx]?.matchStatus,
+      matchReason: matched[idx]?.matchReason ?? null,
+      matchOptions: (matched[idx]?.matchOptions ?? undefined) as any,
       description: li.description,
       hsn: li.hsn,
       qty: li.qty,

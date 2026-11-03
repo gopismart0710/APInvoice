@@ -12,6 +12,9 @@ interface LineItem {
   vendorItemCode: string;
   matchedInternalCode: string | null;
   matched: boolean;
+  matchStatus: string | null;
+  matchReason: string | null;
+  matchOptions: { internalCode: string; internalDesc: string; matchAttribute: string }[] | null;
   description: string;
   hsn: string;
   qty: string;
@@ -277,6 +280,29 @@ export default function Home() {
   const cancelDuplicateUpload = () => {
     setDuplicateInfo(null);
     setPendingUpload(null);
+  };
+
+  const [lineChoice, setLineChoice] = useState<Record<string, string>>({});
+  const [confirmBusy, setConfirmBusy] = useState<string | null>(null);
+  const confirmLine = async (invoiceId: string, lineId: string, internalCode: string, internalDesc?: string) => {
+    setConfirmBusy(lineId);
+    try {
+      const res = await fetch(`/api/invoices/${invoiceId}/lines/${lineId}/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ internalCode, internalDesc }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        window.alert(data.error || 'Could not confirm this item');
+        return;
+      }
+      setSelected(data.invoice);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Could not confirm this item');
+    } finally {
+      setConfirmBusy(null);
+    }
   };
 
   const approve = async (invoiceId: string, approve: boolean) => {
@@ -597,7 +623,7 @@ export default function Home() {
 
             <h3 style={{ marginBottom: 4, fontSize: 15 }}>Line Items ({selected.lineItems.length})</h3>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-              &quot;Internal Part No&quot; is your own item code, matched from the vendor&apos;s part number via the item master. It stays blank until an item master is uploaded for this client.
+              &quot;Internal Part No&quot; is your own item code. Exact matches show directly. Partial matches show a suggestion; a mismatch or a choice must be confirmed before the invoice can be exported.
             </div>
             <div style={{ overflowX: 'auto' }}>
               <table>
@@ -620,7 +646,50 @@ export default function Home() {
                     return (
                     <tr key={li.id}>
                       <td>{li.vendorItemCode}</td>
-                      <td>{li.matched ? <span className="matched">{li.matchedInternalCode}</span> : ''}</td>
+                      <td>
+                        {li.matched ? <span className="matched">{li.matchedInternalCode}</span> : null}
+                        {!li.matched && li.matchStatus === 'CHOOSE' && li.matchOptions && li.matchOptions.length > 0 && (
+                          <div style={{ background: '#fff4e5', border: '1px solid #f0b35a', borderRadius: 6, padding: 6, fontSize: 12, minWidth: 180 }}>
+                            <div style={{ marginBottom: 4 }}>{li.matchReason}</div>
+                            <select
+                              value={lineChoice[li.id] ?? li.matchOptions[0].internalCode}
+                              onChange={(e) => setLineChoice({ ...lineChoice, [li.id]: e.target.value })}
+                              style={{ fontSize: 12, width: '100%', marginBottom: 4 }}
+                            >
+                              {li.matchOptions.map((o) => (
+                                <option key={o.internalCode} value={o.internalCode}>
+                                  {o.internalCode} - {o.internalDesc} ({o.matchAttribute})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              className="btn btn-sm"
+                              disabled={confirmBusy === li.id}
+                              onClick={() => {
+                                const code = lineChoice[li.id] ?? li.matchOptions![0].internalCode;
+                                const opt = li.matchOptions!.find((o) => o.internalCode === code);
+                                confirmLine(selected.id, li.id, code, opt?.internalDesc);
+                              }}
+                            >
+                              {confirmBusy === li.id ? 'Saving...' : 'Confirm choice'}
+                            </button>
+                          </div>
+                        )}
+                        {!li.matched && li.matchStatus !== 'CHOOSE' && li.matchedInternalCode && (li.matchStatus === 'SUGGESTED_HIGH' || li.matchStatus === 'SUGGESTED_LOW' || li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH') && (
+                          <div style={{ background: li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH' ? '#fdecea' : '#fff4e5', border: `1px solid ${li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH' ? '#e0736b' : '#f0b35a'}`, borderRadius: 6, padding: 6, fontSize: 12, minWidth: 180 }}>
+                            <div><strong>{li.matchedInternalCode}</strong> {li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH' ? '(check: description differs)' : li.matchStatus === 'SUGGESTED_LOW' ? '(low confidence)' : '(suggested)'}</div>
+                            <div style={{ marginBottom: 4 }}>{li.matchReason}</div>
+                            <button
+                              className="btn btn-sm"
+                              disabled={confirmBusy === li.id}
+                              onClick={() => confirmLine(selected.id, li.id, li.matchedInternalCode!)}
+                            >
+                              {confirmBusy === li.id ? 'Saving...' : 'Confirm'}
+                            </button>
+                          </div>
+                        )}
+                        {!li.matched && li.matchStatus === 'UNMATCHED' && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>not in item master</span>}
+                      </td>
                       <td>{li.description}</td>
                       <td>{li.hsn}</td>
                       <td>{li.qty}</td>

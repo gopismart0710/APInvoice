@@ -1,3 +1,4 @@
+import { suggestItem } from './item-suggest';
 import { prisma } from './prisma';
 
 /**
@@ -22,12 +23,70 @@ export async function matchItemCode(
 
 export async function matchLineItems(
   clientId: string,
-  lineItems: { vendorItemCode: string }[],
+  lineItems: { vendorItemCode: string; description?: string }[],
 ) {
   return Promise.all(
     lineItems.map(async (li) => {
-      const match = await matchItemCode(clientId, li.vendorItemCode);
-      return { ...li, ...match };
+      const code = (li.vendorItemCode || '').trim();
+      const exact = code ? await prisma.itemMaster.findUnique({
+        where: { clientId_matchAttribute: { clientId, matchAttribute: code } },
+      }) : null;
+      if (exact) {
+        return {
+          matched: true,
+          internalCode: exact.internalCode,
+          internalDesc: exact.internalDesc,
+          matchStatus: 'EXACT',
+          matchReason: null as string | null,
+          matchOptions: null as unknown,
+        };
+      }
+      // Partial code: ERP codes that start with the printed code (see item-suggest.ts).
+      const candidates = code.length >= 6
+        ? await prisma.itemMaster.findMany({
+            where: { clientId, matchAttribute: { startsWith: code, mode: 'insensitive' } },
+            take: 50,
+          })
+        : [];
+      const sug = suggestItem(code, li.description || '', candidates);
+      switch (sug.status) {
+        case 'SUGGESTED':
+          return {
+            matched: false,
+            internalCode: sug.internalCode,
+            internalDesc: sug.internalDesc,
+            matchStatus: sug.confidence === 'HIGH' ? 'SUGGESTED_HIGH' : 'SUGGESTED_LOW',
+            matchReason: sug.reason,
+            matchOptions: null as unknown,
+          };
+        case 'ALERT_DESCRIPTION_MISMATCH':
+          return {
+            matched: false,
+            internalCode: sug.internalCode,
+            internalDesc: sug.internalDesc,
+            matchStatus: 'ALERT_DESCRIPTION_MISMATCH',
+            matchReason: sug.reason,
+            matchOptions: null as unknown,
+          };
+        case 'CHOOSE':
+          return {
+            matched: false,
+            internalCode: null as string | null,
+            internalDesc: null as string | null,
+            matchStatus: 'CHOOSE',
+            matchReason: sug.reason,
+            matchOptions: sug.options as unknown,
+          };
+        default:
+          return {
+            matched: false,
+            internalCode: null as string | null,
+            internalDesc: null as string | null,
+            matchStatus: 'UNMATCHED',
+            matchReason: sug.reason,
+            matchOptions: null as unknown,
+          };
+      }
     }),
   );
 }

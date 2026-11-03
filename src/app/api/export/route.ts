@@ -30,6 +30,21 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Invoice is pending approval and cannot be exported yet' }, { status: 409 });
   }
 
+  // Block export while any line still needs a reviewer's decision on its item code.
+  const openItemChecks = await prisma.lineItem.count({
+    where: {
+      invoiceId,
+      matched: false,
+      matchStatus: { in: ['SUGGESTED_HIGH', 'SUGGESTED_LOW', 'ALERT_DESCRIPTION_MISMATCH', 'CHOOSE'] },
+    },
+  });
+  if (openItemChecks > 0) {
+    return NextResponse.json(
+      { error: `${openItemChecks} line(s) need an item code confirmed before export. Open the invoice and confirm or choose each item.` },
+      { status: 409 },
+    );
+  }
+
   const { filename, buffer } = await buildInvoiceExcel(invoiceId);
 
   await prisma.invoice.update({ where: { id: invoiceId }, data: { status: 'EXPORTED' } });

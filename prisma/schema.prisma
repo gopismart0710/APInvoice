@@ -226,6 +226,9 @@ model LineItem {
   total             String?
 
   matched           Boolean   @default(false)             // whether vendorItemCode resolved against ItemMaster
+  matchStatus       String?                               // EXACT | SUGGESTED_HIGH | SUGGESTED_LOW | ALERT_DESCRIPTION_MISMATCH | CHOOSE | UNMATCHED | CONFIRMED
+  matchReason       String?                               // plain-language reason shown to the reviewer
+  matchOptions      Json?                                 // candidate items when the reviewer must choose
 }
 
 // The scanned page image(s) of an invoice, kept only until it is exported (then deleted)

@@ -297,7 +297,11 @@ export async function extractPage(
       const discAmt = str(li.discount) ? parseFloat(str(li.discount).replace(/,/g, '')) || 0 : gross * (dis / 100) + gross * (1 - dis / 100) * (cd / 100);
       // Fallback: if the model left taxable blank or 0, work it out from the printed Dis%/CD%.
       let taxable = parseFloat(str(li.taxable).replace(/,/g, '')) || 0;
-      if (taxable <= 0 && gross > 0) taxable = gross - discAmt;
+      // When the scan prints Dis% or CD%, the taxable value is gross minus those discounts.
+      // The model sometimes copies the GST-inclusive Total column into taxable, so trust the
+      // calculation over the model's figure in that case.
+      const hasDiscountInfo = dis > 0 || cd > 0 || !!str(li.discount);
+      if (gross > 0 && (taxable <= 0 || hasDiscountInfo || taxable > gross)) taxable = gross - discAmt;
       return {
       vendorItemCode: str(li.vendorItemCode),
       description: str(li.description),

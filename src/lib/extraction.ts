@@ -11,7 +11,9 @@ export interface ExtractedLineItem {
   rate: string;
   mrp: string;            // printed MRP, if this invoice shows one per line, else ""
   taxable: string;
-  discount: string;      // "" if none stated at line level
+  discount: string;      // line discount AMOUNT (Dis% + CD% both applied), "" if none
+  discountPercent: string; // printed Dis% for this row, "" if none
+  cdPercent: string;       // printed CD% (cash discount) for this row, "" if none
   gstRate: string;
   cgst: string;
   sgst: string;
@@ -66,7 +68,10 @@ LINE ITEMS (every row in the item table on THIS page):
   - description, hsn
   - qty, rate, taxable (plain numbers)
   - mrp: the printed MRP (Maximum Retail Price) column for this row, if the invoice has one (often labeled "MRP", "M.R.P.", "MRP/Unit"). Leave "" if this invoice has no MRP column.
-  - discount: LINE-LEVEL discount amount for this row, if the invoice computes discount per line rather than for the whole invoice. Leave "" if not applicable.
+  - discountPercent: the printed Dis% (discount percentage) for this row, as a plain number (e.g. 39). Leave "" if no Dis% column.
+  - cdPercent: the printed CD% (cash discount percentage) for this row, as a plain number (e.g. 2). Leave "" if no CD% column.
+  - discount: the discount AMOUNT for this row if printed as an amount. Leave "" if only percentages are shown.
+  - taxable: the row's taxable value AFTER Dis% and CD% are applied. If the invoice prints it, copy it exactly. Never leave it blank or 0 when qty and rate are present.
   - gstRate, cgst, sgst, igst: ONLY fill these in if THIS invoice actually PRINTS a GST breakdown against each individual line/row (a per-row "GST%", "CGST", "SGST" or "IGST" column in the item table itself). Many Indian invoices only show GST once, as a summary block or HSN-wise table elsewhere on the invoice (page totals, "CGST @9%: ...", an HSN-wise tax summary) — that is an INVOICE-LEVEL total, not a per-line figure. In that case, do NOT calculate, split, or back-infer a per-line GST amount from it — leave gstRate, cgst, sgst, igst as "0" for every line on this page, consistently. Never invent a per-line split that the invoice itself does not print — the invoice-level cgst/sgst/igst/taxableAmount fields (below) are what carry the authoritative GST figures in that case.
   - total: the row's own printed total column (e.g. "Total Rs.P", "Amount") exactly as printed — do not add GST to it unless the invoice's own printed line total already includes GST.
 
@@ -88,6 +93,8 @@ const LINE_ITEM_SCHEMA = {
     mrp: { type: Type.STRING },
     taxable: { type: Type.STRING },
     discount: { type: Type.STRING },
+    discountPercent: { type: Type.STRING },
+    cdPercent: { type: Type.STRING },
     gstRate: { type: Type.STRING },
     cgst: { type: Type.STRING },
     sgst: { type: Type.STRING },
@@ -281,21 +288,34 @@ export async function extractPage(
     sgst: str(parsed.sgst),
     igst: str(parsed.igst),
     totalAmount: str(parsed.totalAmount),
-    lineItems: (parsed.lineItems ?? []).map((li: Record<string, unknown>) => ({
+    lineItems: (parsed.lineItems ?? []).map((li: Record<string, unknown>) => {
+      const qty = parseFloat(str(li.qty).replace(/,/g, '')) || 0;
+      const rate = parseFloat(str(li.rate).replace(/,/g, '')) || 0;
+      const dis = parseFloat(str(li.discountPercent).replace(/,/g, '')) || 0;
+      const cd = parseFloat(str(li.cdPercent).replace(/,/g, '')) || 0;
+      const gross = qty * rate;
+      const discAmt = str(li.discount) ? parseFloat(str(li.discount).replace(/,/g, '')) || 0 : gross * (dis / 100) + gross * (1 - dis / 100) * (cd / 100);
+      // Fallback: if the model left taxable blank or 0, work it out from the printed Dis%/CD%.
+      let taxable = parseFloat(str(li.taxable).replace(/,/g, '')) || 0;
+      if (taxable <= 0 && gross > 0) taxable = gross - discAmt;
+      return {
       vendorItemCode: str(li.vendorItemCode),
       description: str(li.description),
       hsn: str(li.hsn),
       qty: str(li.qty),
       rate: str(li.rate),
       mrp: str(li.mrp),
-      taxable: str(li.taxable),
-      discount: str(li.discount),
+      taxable: taxable > 0 ? taxable.toFixed(2) : str(li.taxable),
+      discount: discAmt > 0 ? discAmt.toFixed(2) : '',
+      discountPercent: str(li.discountPercent),
+      cdPercent: str(li.cdPercent),
       gstRate: str(li.gstRate),
       cgst: str(li.cgst, '0'),
       sgst: str(li.sgst, '0'),
       igst: str(li.igst, '0'),
       total: str(li.total),
-    })),
+      };
+    }),
   };
 }
 

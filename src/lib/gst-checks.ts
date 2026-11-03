@@ -78,10 +78,14 @@ export function invoiceWarnings(inv: CheckableInvoice, clientGstin?: string | nu
   }
 
   // 2. Line items add up to the taxable amount
-  const sumTaxable = inv.lineItems.reduce((s, li) => s + n(li.taxable), 0);
-  const sumTotal = inv.lineItems.reduce((s, li) => s + n(li.total), 0);
-  const lineSum = sumTaxable > 0 ? sumTaxable : sumTotal;
-  if (taxable > 0 && lineSum > 0) {
+  // Compare TAXABLE values only. Line totals include GST, so comparing them with the
+  // taxable amount gives false alarms. If any line has no taxable value, say so instead.
+  const missingTaxable = inv.lineItems.filter((li) => !(n(li.taxable) > 0)).length;
+  if (missingTaxable > 0) {
+    out.push(`${missingTaxable} line(s) have no taxable value captured, so line-level totals could not be checked. Please compare them with the scan.`);
+  }
+  const lineSum = inv.lineItems.reduce((s, li) => s + n(li.taxable), 0);
+  if (taxable > 0 && lineSum > 0 && missingTaxable === 0) {
     const tol = Math.max(2, taxable * 0.005);
     if (Math.abs(lineSum - taxable) > tol) {
       out.push(`Line items add up to ${inr(lineSum)} but the invoice taxable amount is ${inr(taxable)} (difference ${inr(Math.abs(lineSum - taxable))}) — a line may be missing or misread.`);

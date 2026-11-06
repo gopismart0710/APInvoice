@@ -6,6 +6,8 @@ import { getSession } from '@/lib/auth';
 export async function GET(_req: NextRequest, { params }: { params: { id: string; imageId: string } }) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+  if (session.role === 'SCANNER') return NextResponse.json({ error: 'Scanner logins can only capture invoices' }, { status: 403 });
+  if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 
   const page = await prisma.invoicePage.findUnique({
     where: { id: params.imageId },

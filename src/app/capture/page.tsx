@@ -193,14 +193,28 @@ function CapturePageInner() {
                 <span className="spinner" /> &nbsp;Starting camera…
               </div>
             )}
+            <div style={{ position: 'absolute', left: 0, right: 0, bottom: 14, display: 'flex', justifyContent: 'center' }}>
+              <button
+                onClick={capturePage}
+                disabled={!cameraReady || submitting}
+                aria-label="Capture page"
+                style={{
+                  width: 74, height: 74, borderRadius: '50%', border: '4px solid #fff',
+                  background: cameraReady ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.1)',
+                  cursor: cameraReady ? 'pointer' : 'default',
+                }}
+              >
+                <span style={{ display: 'block', width: 54, height: 54, borderRadius: '50%', margin: '0 auto', background: '#fff' }} />
+              </button>
+            </div>
           </div>
         )}
-
-        <div style={{ display: 'flex', gap: 10, marginBottom: 20 }}>
-          <button className="btn btn-primary" style={{ flex: 1 }} disabled={!cameraReady} onClick={capturePage}>
-            📷 Capture Page {pages.length > 0 ? `(${pages.length + 1})` : ''}
-          </button>
+        <div style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-muted)', marginBottom: 12 }}>
+          {pages.length === 0
+            ? 'Tap the white button to capture page 1.'
+            : `${pages.length} page${pages.length > 1 ? 's' : ''} captured. Tap the button again for the next page, then press Process.`}
         </div>
+
 
         {pages.length > 0 && (
           <>

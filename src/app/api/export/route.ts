@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
   const invoiceId = req.nextUrl.searchParams.get('invoiceId');
   if (!invoiceId) return NextResponse.json({ error: 'invoiceId is required' }, { status: 400 });
 
+  if (session.role === 'SCANNER') return NextResponse.json({ error: 'Scanner logins can only capture invoices' }, { status: 403 });
   const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { client: true } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
   if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {

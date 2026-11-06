@@ -30,6 +30,7 @@ model Client {
   currentPeriodEnd  DateTime?                          // null until first payment; null-and-ACTIVE never happens
   trialEndsAt       DateTime?                          // 7 days from signup; null once a paid period has started
   graceEndsAt       DateTime?                          // set once the trial lapses: trialEndsAt + 15 days, read-only access until then
+  extraScanners     Int           @default(0)          // Trustline-granted scanner logins beyond one per user (discretionary, no billing in this tool)
   subscriptionOverride Boolean    @default(false)      // SUPER_ADMIN switch: bypass ALL billing rules (status, trial/grace, invoice limit) — e.g. direct-invoiced or complimentary accounts
   razorpayCustomerId String?
 
@@ -119,6 +120,7 @@ enum UserRole {
   SUPER_ADMIN   // Trustline — manages all clients, item masters, approval config
   CLIENT_ADMIN  // the retailer's own admin — manages their store's staff logins, scoped to their client
   CLIENT_STAFF  // the retailer's own staff — review/approve/export only, scoped to their client
+  SCANNER       // capture-only login (phone/PWA): sees only the invoices it captured, status only
 }
 
 enum OutputMode {
@@ -160,6 +162,7 @@ model ItemMaster {
 model Invoice {
   id                String          @id @default(cuid())
   clientId          String
+  capturedById      String?                           // the user who captured this invoice (used to limit SCANNER logins to their own captures)
   client            Client          @relation(fields: [clientId], references: [id])
   vendorId          String?
   vendor            Vendor?         @relation(fields: [vendorId], references: [id])

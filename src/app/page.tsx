@@ -613,10 +613,43 @@ export default function Home() {
               <div><div className="field-label">Buyer GSTIN Match</div><div className="field-value">{selected.buyerGstinMatched === null ? '—' : selected.buyerGstinMatched ? '✓ Match' : '✗ Mismatch'}</div></div>
               <div><div className="field-label">PO No</div><div className="field-value">{selected.poNumber || '—'}</div></div>
               <div><div className="field-label">Date</div><div className="field-value">{selected.invoiceDate ?? '—'}</div></div>
-              <div><div className="field-label">Total</div><div className="field-value">₹{selected.totalAmount ?? '—'}</div></div>
-              <div><div className="field-label">Taxable</div><div className="field-value">₹{selected.taxableAmount ?? '—'}</div></div>
-              <div><div className="field-label">CGST + SGST</div><div className="field-value">₹{selected.cgst ?? '0'} + ₹{selected.sgst ?? '0'}</div></div>
-              <div><div className="field-label">IGST</div><div className="field-value">₹{selected.igst ?? '0'}</div></div>
+              {(() => {
+                // Same figures as the Excel summary block (excelExport.ts), so screen and Excel agree.
+                const num = (v: string | null | undefined) => parseFloat((v ?? '').replace(/,/g, '')) || 0;
+                const r2 = (x: number) => Math.round(x * 100) / 100;
+                const lines = selected.lineItems;
+                const lineTaxable = r2(lines.reduce((sum, li) => sum + num(li.taxable), 0));
+                const lineDiscount = r2(lines.reduce((sum, li) => sum + num(li.discount), 0));
+                const invDiscount = r2(num((selected as unknown as { invoiceLevelDiscount?: string | null }).invoiceLevelDiscount));
+                const taxable = r2(lineTaxable - invDiscount);
+                const cgst = num(selected.cgst), sgst = num(selected.sgst), igst = num(selected.igst);
+                const tax = r2(cgst + sgst + igst);
+                const grand = r2(taxable + tax);
+                const printed = num(selected.totalAmount);
+                const roundOff = printed > 0 ? r2(printed - grand) : 0;
+                const rates = Array.from(new Set(lines.map((li) => num(li.gstRate)).filter((r) => r > 0)));
+                const rateLabel = rates.length === 1 ? `${rates[0]}%`
+                  : rates.length > 1 ? 'Mixed'
+                  : taxable > 0 && tax > 0 ? `${r2((tax / taxable) * 100)}%` : '—';
+                const matches = printed > 0 && Math.abs(grand + roundOff - printed) < 0.01;
+                const inr = (x: number) => `₹${x.toFixed(2)}`;
+                return (
+                  <>
+                    <div><div className="field-label">Rate</div><div className="field-value">{rateLabel}</div></div>
+                    <div><div className="field-label">Discount</div><div className="field-value">{inr(r2(lineDiscount + invDiscount))}</div></div>
+                    <div><div className="field-label">Taxable</div><div className="field-value">{inr(taxable)}</div></div>
+                    <div><div className="field-label">Tax (CGST + SGST + IGST)</div><div className="field-value">{inr(tax)}</div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{inr(cgst)} + {inr(sgst)} + {inr(igst)}</div></div>
+                    <div><div className="field-label">Round off</div><div className="field-value">{inr(roundOff)}</div></div>
+                    <div>
+                      <div className="field-label">Total (invoice total)</div>
+                      <div className="field-value">{printed > 0 ? inr(printed) : '—'}</div>
+                      <div style={{ fontSize: 12, color: matches ? 'var(--success, #15803d)' : 'var(--danger)' }}>
+                        {printed === 0 ? 'Invoice total not read' : matches ? '✓ Matches taxable + tax + round off' : `✗ Taxable + tax is ${inr(grand)}`}
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
               <div><div className="field-label">Bill To</div><div className="field-value" style={{ fontSize: 13 }}>{selected.billToAddress || '—'}</div></div>
               <div><div className="field-label">Ship To</div><div className="field-value" style={{ fontSize: 13 }}>{selected.shipToAddress || '—'}</div></div>
             </div>

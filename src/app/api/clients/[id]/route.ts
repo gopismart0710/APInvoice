@@ -19,6 +19,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const data: Record<string, unknown> = {};
   if (typeof body.name === 'string' && body.name.trim()) data.name = body.name.trim();
   if (typeof body.requiresApproval === 'boolean') data.requiresApproval = body.requiresApproval;
+  if (typeof body.extraScanners === 'number' && Number.isInteger(body.extraScanners) && body.extraScanners >= 0 && body.extraScanners <= 50) {
+    data.extraScanners = body.extraScanners;
+  }
   if (body.outputMode && ['EXCEL', 'ERP', 'BOTH'].includes(body.outputMode)) data.outputMode = body.outputMode;
   if (typeof body.erpType === 'string') data.erpType = body.erpType || null;
 

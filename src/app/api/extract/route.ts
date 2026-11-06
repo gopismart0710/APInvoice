@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
     const invoice = await prisma.invoice.upsert({
       where: { clientId_invoiceNumber: { clientId, invoiceNumber } },
       update: { ...sharedFields, lineItems: { deleteMany: {}, create: lineItemRows } },
-      create: { clientId, invoiceNumber, ...sharedFields, lineItems: { create: lineItemRows } },
+      create: { clientId, invoiceNumber, ...sharedFields, capturedById: session?.userId ?? null, lineItems: { create: lineItemRows } },
       include: { lineItems: true, vendor: true },
     });
 

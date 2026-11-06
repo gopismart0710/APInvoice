@@ -12,7 +12,7 @@ export interface SessionPayload {
   userId: string;
   email: string;
   name: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF' | 'SCANNER';
   clientId: string | null;
   // Snapshot of Client subscription fields at login time, used by middleware for a fast
   // redirect to /billing without an Edge-runtime DB call (via computeAccessLevel in

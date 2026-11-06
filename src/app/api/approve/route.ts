@@ -14,6 +14,7 @@ export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 
+  if (session.role === 'SCANNER') return NextResponse.json({ error: 'Scanner logins can only capture invoices' }, { status: 403 });
   const { invoiceId, approve, approvedBy, corrections } = await req.json();
 
   if (!invoiceId || typeof approve !== 'boolean' || !approvedBy) {

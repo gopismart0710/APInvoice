@@ -32,6 +32,18 @@ export async function GET(req: NextRequest) {
     dateRange = { gte: start, lt: end };
   }
 
+  // A SCANNER login only sees the invoices it captured, and only their status — no
+  // amounts, lines, scans or actions.
+  if (session.role === 'SCANNER') {
+    const mine = await prisma.invoice.findMany({
+      where: { clientId, capturedById: session.userId },
+      select: { id: true, invoiceNumber: true, status: true, createdAt: true, pageCount: true },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    return NextResponse.json({ invoices: mine, summary: {} }, { headers: { 'Cache-Control': 'no-store' } });
+  }
+
   const invoices = await prisma.invoice.findMany({
     where: {
       clientId,

@@ -6,7 +6,7 @@ import { Header, Footer } from '@/components/Chrome';
 
 interface SessionUser {
   name: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF' | 'SCANNER';
   clientId: string | null;
   clientName: string | null;
 }
@@ -53,6 +53,16 @@ function CapturePageInner() {
   const [pages, setPages] = useState<CapturedPage[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [captures, setCaptures] = useState<{ id: string; createdAt: string; pageCount: number }[]>([]);
+
+  // Scanner logins see only their own captures, and only as 'Captured'.
+  useEffect(() => {
+    if (user?.role !== 'SCANNER') return;
+    fetch('/api/invoices', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.invoices) setCaptures(d.invoices); })
+      .catch(() => {});
+  }, [user, pages.length]);
 
   useEffect(() => {
     (async () => {
@@ -163,7 +173,9 @@ function CapturePageInner() {
         userName={user?.name}
       />
       <div className="container" style={{ maxWidth: 640 }}>
-        <a href="/" style={{ fontSize: 13, color: 'var(--text-muted)', textDecoration: 'none' }}>&larr; Back to dashboard</a>
+        {user?.role !== 'SCANNER' && (
+          <a href="/" style={{ fontSize: 13, color: 'var(--text-muted)', textDecoration: 'none' }}>&larr; Back to dashboard</a>
+        )}
         <h2 style={{ marginTop: 12 }}>Scan Invoice</h2>
 
         {user?.role === 'SUPER_ADMIN' && clients.length > 1 && (
@@ -261,6 +273,23 @@ function CapturePageInner() {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+        {user?.role === 'SCANNER' && (
+          <div className="card" style={{ marginTop: 20 }}>
+            <h3 style={{ marginTop: 0 }}>My captures</h3>
+            {captures.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No captures yet.</p>
+            ) : (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {captures.map((c) => (
+                  <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
+                    <span>{new Date(c.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · {c.pageCount} page{c.pageCount === 1 ? '' : 's'}</span>
+                    <strong>Captured</strong>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

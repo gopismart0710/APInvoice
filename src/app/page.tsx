@@ -62,7 +62,7 @@ interface ClientRow {
 interface SessionUser {
   name: string;
   email: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF' | 'SCANNER';
   clientId: string | null;
   clientName: string | null;
   clientStatus?: string;
@@ -150,6 +150,7 @@ export default function Home() {
     if (!res.ok) return;
     const data = await res.json();
     setUser(data.user);
+    if (data.user?.role === 'SCANNER') { window.location.replace('/capture'); return; }
     // CLIENT_STAFF/CLIENT_ADMIN are locked to their own client — no dropdown, no other
     // client visible.
     if (data.user?.role !== 'SUPER_ADMIN' && data.user?.clientId) {
@@ -342,6 +343,8 @@ export default function Home() {
     await loadInvoices(clientId);
     setSelected((prev) => (prev && prev.id === invoiceId ? { ...prev, status: 'EXPORTED' } : prev));
   };
+
+  if (user?.role === 'SCANNER') return null;
 
   return (
     <>

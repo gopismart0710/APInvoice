@@ -19,19 +19,20 @@ interface ClientRow {
   trialEndsAt: string | null;
   graceEndsAt: string | null;
   subscriptionOverride?: boolean;
+  extraScanners?: number;
 }
 
 interface UserRow {
   id: string;
   email: string;
   name: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF' | 'SCANNER';
   clientId: string | null;
 }
 
 interface SessionUser {
   name: string;
-  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF';
+  role: 'SUPER_ADMIN' | 'CLIENT_ADMIN' | 'CLIENT_STAFF' | 'SCANNER';
   clientId: string | null;
   clientName: string | null;
 }
@@ -40,6 +41,7 @@ const ROLE_LABEL: Record<string, string> = {
   SUPER_ADMIN: 'Trustline Admin',
   CLIENT_ADMIN: 'Client Admin',
   CLIENT_STAFF: 'Client Staff',
+  SCANNER: 'Scanner (capture only)',
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -586,6 +588,7 @@ export default function AdminPage() {
                             <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })} className="btn btn-outline btn-sm" style={{ width: '100%' }}>
                               <option value="CLIENT_STAFF">Client Staff</option>
                               <option value="CLIENT_ADMIN">Client Admin</option>
+                              <option value="SCANNER">Scanner (capture only)</option>
                             </select>
                           </div>
                           <button type="submit" disabled={creatingUser} className="btn btn-primary">{creatingUser ? 'Creating…' : 'Add Login'}</button>
@@ -609,6 +612,22 @@ export default function AdminPage() {
                             Ignores status, trial/grace and the invoice limit. Stays on until you untick it.
                           </p>
                         </div>
+                        {isSuperAdmin && (
+                          <LabeledRow label="Extra scanner logins">
+                            <input
+                              type="number"
+                              min={0}
+                              max={50}
+                              defaultValue={selectedClient.extraScanners ?? 0}
+                              disabled={savingClientId === selectedClient.id}
+                              onBlur={(e) => {
+                                const n = Number(e.target.value);
+                                if (Number.isInteger(n) && n >= 0 && n <= 50 && n !== (selectedClient.extraScanners ?? 0)) updateClient(selectedClient.id, { extraScanners: n });
+                              }}
+                              style={{ width: 90 }}
+                            />
+                          </LabeledRow>
+                        )}
                         <LabeledRow label="Plan">
                           <select
                             value={normalizeTier(selectedClient.planTier)}

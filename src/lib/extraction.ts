@@ -1,4 +1,5 @@
 import { resolveLineTaxes } from './line-tax';
+import { checkInvoiceDiscount } from './fidelity';
 import { GoogleGenAI, Type } from '@google/genai';
 
 // Separate Gemini key from Kanaku's — set GOOGLE_AI_API_KEY in TInvoice's own .env
@@ -35,6 +36,7 @@ export interface ExtractedPage {
   billToAddress: string;   // recipient's billing address, as printed
   shipToAddress: string;   // delivery address, as printed (often identical to bill-to)
   invoiceLevelDiscount: string;  // "" if discount is line-item wise instead
+  printedSubTotal: string;       // Sub Total as printed, before tax and discount. "" if not printed
   taxableAmount: string;
   cgst: string;
   sgst: string;
@@ -63,7 +65,9 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 - billToAddress: the "Bill To" address block, as printed (may be labeled "Billed to", "Invoice to", "Customer Address", etc.)
 - shipToAddress: the "Ship To"/"Delivered To" address block, as printed. Often identical to billToAddress — capture it separately anyway rather than assuming they match.
 - invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). Leave "" if discount is only ever shown per line item instead.
+- printedSubTotal: the Sub Total / Total before tax as printed on the invoice, copied exactly. Leave "" if not printed. Never calculate it.
 - taxableAmount, cgst, sgst, igst, totalAmount: invoice-level totals if printed on this page (often only on the last page), else "".
+- GST columns (CGST, SGST, IGST) are tax, never a discount. Do not put a GST amount in invoiceLevelDiscount.
 
 LINE ITEMS (every row in the item table on THIS page):
 - lineItems: array of objects:
@@ -119,6 +123,7 @@ const RESPONSE_SCHEMA = {
     billToAddress: { type: Type.STRING },
     shipToAddress: { type: Type.STRING },
     invoiceLevelDiscount: { type: Type.STRING },
+    printedSubTotal: { type: Type.STRING },
     taxableAmount: { type: Type.STRING },
     cgst: { type: Type.STRING },
     sgst: { type: Type.STRING },
@@ -286,6 +291,7 @@ export async function extractPage(
     billToAddress: str(parsed.billToAddress),
     shipToAddress: str(parsed.shipToAddress),
     invoiceLevelDiscount: str(parsed.invoiceLevelDiscount),
+    printedSubTotal: str(parsed.printedSubTotal),
     taxableAmount: str(parsed.taxableAmount),
     cgst: str(parsed.cgst),
     sgst: str(parsed.sgst),
@@ -368,6 +374,12 @@ export async function extractMultiPageInvoice(
     };
   });
   const layoutNote = resolved.layout;
+  // Data-fidelity checkpoint: the invoice discount must be proven by the printed figures.
+  const fid = checkInvoiceDiscount({
+    discount: lastNonEmpty('invoiceLevelDiscount'),
+    printedSubTotal: lastNonEmpty('printedSubTotal'),
+    taxable: lastNonEmpty('taxableAmount'),
+  });
 
   return {
     invoiceNumber: firstNonEmpty('invoiceNumber'),
@@ -378,7 +390,8 @@ export async function extractMultiPageInvoice(
     buyerGstin: firstNonEmpty('buyerGstin'),
     billToAddress: firstNonEmpty('billToAddress'),
     shipToAddress: firstNonEmpty('shipToAddress'),
-    invoiceLevelDiscount: lastNonEmpty('invoiceLevelDiscount'),
+    invoiceLevelDiscount: fid.discount,
+    printedSubTotal: lastNonEmpty('printedSubTotal'),
     taxableAmount: lastNonEmpty('taxableAmount'),
     cgst: lastNonEmpty('cgst'),
     sgst: lastNonEmpty('sgst'),
@@ -386,7 +399,7 @@ export async function extractMultiPageInvoice(
     totalAmount: lastNonEmpty('totalAmount'),
     lineItems,
     layout: layoutNote,
-    layoutWarnings: resolved.warnings,
+    layoutWarnings: [...resolved.warnings, ...fid.warnings],
     pageCount: pages.length,
   };
 }

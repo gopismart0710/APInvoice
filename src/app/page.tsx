@@ -290,6 +290,9 @@ export default function Home() {
   const [poOptions, setPoOptions] = useState<Record<string, PoOpt[]>>({});
   const [poPick, setPoPick] = useState<Record<string, string>>({});
   const [poBusy, setPoBusy] = useState<string | null>(null);
+  const [poPanel, setPoPanel] = useState<{ invoiceId: string; lineId: string } | null>(null);
+  const [poSearch, setPoSearch] = useState('');
+  const [imgThumb, setImgThumb] = useState(false);
   const [markBusy, setMarkBusy] = useState(false);
   const loadPoOptions = async (invoiceId: string, lineId: string) => {
     setPoBusy(lineId);
@@ -655,9 +658,9 @@ export default function Home() {
               <div className="detail-images">
                 <div className="field-label" style={{ marginBottom: 6 }}>Original scan — click to open full size</div>
                 {pageImgs.map((pg) => (
-                  <a key={pg.id} href={`/api/invoices/${selected.id}/images/${pg.id}`} target="_blank" rel="noreferrer">
+                  <a key={pg.id} href={`/api/invoices/${selected.id}/images/${pg.id}`} target="_blank" rel="noreferrer" onClick={(e) => { if (imgThumb) { e.preventDefault(); setImgThumb(false); } }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={`/api/invoices/${selected.id}/images/${pg.id}`} alt={`Invoice page ${pg.pageNumber}`} style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 6, marginBottom: 8 }} />
+                    <img src={`/api/invoices/${selected.id}/images/${pg.id}`} alt={`Invoice page ${pg.pageNumber}`} style={{ width: imgThumb ? 120 : '100%', border: '1px solid var(--border)', borderRadius: 6, marginBottom: 8, cursor: 'pointer' }} />
                   </a>
                 ))}
               </div>
@@ -675,6 +678,42 @@ export default function Home() {
               ) : (
                 <div style={{ margin: '16px 0 0', padding: '8px 14px', background: '#eaf7ee', border: '1px solid #b7e1c1', borderRadius: 8, fontSize: 13 }}>
                   ✓ Totals, tax and GSTIN checks passed{ownGstin ? '' : ' (add your company GSTIN to also check billing and CGST/SGST vs IGST)'}
+                </div>
+              );
+            })()}
+            {poPanel && poPanel.invoiceId === selected.id && (() => {
+              const lineId = poPanel.lineId;
+              const opts = poOptions[lineId] ?? [];
+              const q = poSearch.trim().toLowerCase();
+              const shown = opts.filter((o) => !q || `${o.poNumber} ${o.poLineNo} ${o.itemDescription ?? ''} ${o.rate}`.toLowerCase().includes(q));
+              const chosen = poPick[lineId] ?? opts[0]?.poLineId;
+              return (
+                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={() => { setPoPanel(null); setImgThumb(false); }}>
+                  <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 10, width: 'min(900px, 100%)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: 16, gap: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 12, color: '#666' }}>Vendor on this invoice</div>
+                      <div style={{ fontWeight: 600, fontSize: 16 }}>{selected.vendor?.name ?? '—'}{selected.vendor?.vendorCode ? ` · Dhanam code ${selected.vendor.vendorCode}` : ' · no Dhanam code yet'}</div>
+                      <div style={{ fontSize: 12, color: '#666' }}>Check that the PO line below belongs to this vendor before you match.</div>
+                    </div>
+                    <input autoFocus placeholder="Search PO no, description, rate" value={poSearch} onChange={(e) => setPoSearch(e.target.value)} style={{ padding: 8, fontSize: 14, border: '1px solid #ccc', borderRadius: 6 }} />
+                    <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #eee', borderRadius: 6, minHeight: 200 }}>
+                      {shown.length === 0 && <div style={{ padding: 12 }}>No PO line matches the search.</div>}
+                      {shown.map((o) => (
+                        <label key={o.poLineId} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: '1px solid #f2f2f2', cursor: 'pointer', background: chosen === o.poLineId ? '#eef6ff' : undefined }}>
+                          <input type="radio" name="po-pick" checked={chosen === o.poLineId} onChange={() => setPoPick({ ...poPick, [lineId]: o.poLineId })} />
+                          <span style={{ fontSize: 14 }}>
+                            <strong>PO {o.poNumber}</strong> / line {o.poLineNo} · {o.itemDescription ?? ''} · rate {o.rate} · open {o.openQty}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                      <button className="btn btn-sm btn-outline" onClick={() => { setPoPanel(null); setImgThumb(false); }}>Cancel</button>
+                      <button className="btn btn-sm" disabled={!chosen || poBusy === lineId} onClick={async () => { if (chosen) { await matchPo(selected.id, lineId, chosen); setPoPanel(null); setImgThumb(false); } }}>
+                        {poBusy === lineId ? 'Saving...' : 'Match to PO'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               );
             })()}
@@ -782,26 +821,12 @@ export default function Home() {
                             ) : poOptions[li.id].length === 0 ? (
                               <div>No open PO line for this vendor. Sync POs, then try again.</div>
                             ) : (
-                              <>
-                                <select
-                                  value={poPick[li.id] ?? poOptions[li.id][0].poLineId}
-                                  onChange={(e) => setPoPick({ ...poPick, [li.id]: e.target.value })}
-                                  style={{ fontSize: 12, width: '100%', marginBottom: 4 }}
-                                >
-                                  {poOptions[li.id].map((o) => (
-                                    <option key={o.poLineId} value={o.poLineId}>
-                                      PO {o.poNumber} / line {o.poLineNo} · {o.itemDescription ?? ''} · rate {o.rate} · open {o.openQty}
-                                    </option>
-                                  ))}
-                                </select>
-                                <button
-                                  className="btn btn-sm"
-                                  disabled={poBusy === li.id}
-                                  onClick={() => matchPo(selected.id, li.id, poPick[li.id] ?? poOptions[li.id][0].poLineId)}
-                                >
-                                  {poBusy === li.id ? 'Saving...' : 'Match to PO'}
-                                </button>
-                              </>
+                              <button
+                                className="btn btn-sm"
+                                onClick={() => { setPoPanel({ invoiceId: selected.id, lineId: li.id }); setPoSearch(''); setImgThumb(true); }}
+                              >
+                                Choose PO line ({poOptions[li.id].length})
+                              </button>
                             )}
                           </div>
                         ))}

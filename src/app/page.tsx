@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { Header, Footer } from '@/components/Chrome';
 import { planLabel } from '@/lib/plan-labels';
@@ -286,7 +287,7 @@ export default function Home() {
   };
 
   // ---- Local vendors: manual PO matching ----
-  type PoOpt = { poLineId: string; poNumber: string; poLineNo: number; itemDescription: string | null; rate: string; openQty: number };
+  type PoOpt = { poLineId: string; poNumber: string; poDate?: string | null; poLineNo: number; itemDescription: string | null; rate: string; openQty: number };
   const [poOptions, setPoOptions] = useState<Record<string, PoOpt[]>>({});
   const [poPick, setPoPick] = useState<Record<string, string>>({});
   const [poBusy, setPoBusy] = useState<string | null>(null);
@@ -638,7 +639,7 @@ export default function Home() {
 
       {selected && (
         <div className="detail-overlay" style={poPanel ? { right: 'auto', width: '50vw', alignItems: 'flex-start', justifyContent: 'center' } : undefined} onClick={() => { if (!poPanel) setSelected(null); }}>
-          <div className="detail-panel" style={pageImgs.length ? { maxWidth: 1300 } : undefined} onClick={(e) => e.stopPropagation()}>
+          <div className="detail-panel" style={poPanel ? { maxWidth: 'none', width: '100%' } : pageImgs.length ? { maxWidth: 1300 } : undefined} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
                 <h2 style={{ margin: 0 }}>Invoice {selected.invoiceNumber}</h2>
@@ -687,13 +688,17 @@ export default function Home() {
               const q = poSearch.trim().toLowerCase();
               const shown = opts.filter((o) => !q || `${o.poNumber} ${o.poLineNo} ${o.itemDescription ?? ''} ${o.rate}`.toLowerCase().includes(q));
               const chosen = poPick[lineId] ?? opts[0]?.poLineId;
-              return (
+              const inv = selected.lineItems.find((x) => x.id === lineId);
+              return createPortal(
                 <div style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: '50vw', zIndex: 1100, background: '#fff', boxShadow: '-4px 0 16px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', padding: 16, gap: 10, boxSizing: 'border-box' }}>
                   <div>
                     <div>
                       <div style={{ fontSize: 12, color: '#666' }}>Vendor on this invoice</div>
                       <div style={{ fontWeight: 600, fontSize: 16 }}>{selected.vendor?.name ?? '—'}{selected.vendor?.vendorCode ? ` · Dhanam code ${selected.vendor.vendorCode}` : ' · no Dhanam code yet'}</div>
-                      <div style={{ fontSize: 12, color: '#666' }}>Check that the PO line below belongs to this vendor before you match.</div>
+                      <div style={{ fontSize: 13, marginTop: 6, padding: 8, background: '#fff8ec', borderRadius: 6 }}>
+                        <strong>Invoice:</strong> date {selected.invoiceDate ?? '—'} · item {inv?.vendorItemCode ?? '—'} · qty {inv?.qty ?? '—'} · rate {inv?.rate ?? '—'}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>Compare the PO date and rate below with the invoice before you match.</div>
                     </div>
                     <input autoFocus placeholder="Search PO no, description, rate" value={poSearch} onChange={(e) => setPoSearch(e.target.value)} style={{ padding: 8, fontSize: 14, border: '1px solid #ccc', borderRadius: 6 }} />
                     <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #eee', borderRadius: 6, minHeight: 0 }}>
@@ -702,7 +707,7 @@ export default function Home() {
                         <label key={o.poLineId} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: '1px solid #f2f2f2', cursor: 'pointer', background: chosen === o.poLineId ? '#eef6ff' : undefined }}>
                           <input type="radio" name="po-pick" checked={chosen === o.poLineId} onChange={() => setPoPick({ ...poPick, [lineId]: o.poLineId })} />
                           <span style={{ fontSize: 14 }}>
-                            <strong>PO {o.poNumber}</strong> / line {o.poLineNo} · {o.itemDescription ?? ''} · rate {o.rate} · open {o.openQty}
+                            <strong>PO {o.poNumber}</strong> (dated {o.poDate ?? '—'}) / line {o.poLineNo} · {o.itemDescription ?? ''} · rate {o.rate} · open {o.openQty}
                           </span>
                         </label>
                       ))}
@@ -714,7 +719,8 @@ export default function Home() {
                       </button>
                     </div>
                   </div>
-                </div>
+                </div>,
+                document.body
               );
             })()}
             <div className="detail-grid">

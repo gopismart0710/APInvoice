@@ -39,26 +39,48 @@ export async function POST(req: NextRequest) {
   if (vRes.status !== 200) return NextResponse.json({ error: `Dhanam vendor master returned ${vRes.status}`, detail: vRes.data }, { status: 502 });
   const dVendors = listOf(vRes.data, 'vendors');
   const ourVendors = await prisma.vendor.findMany({ where: { clientId } });
-  const byName = new Map<string, typeof ourVendors>();
-  for (const v of ourVendors) {
-    const k = norm(v.name);
-    byName.set(k, [...(byName.get(k) ?? []), v]);
-  }
+  const linkedCodes = new Set<string>();
   let vendorsLinked = 0;
   const unlinkedDhanam: string[] = [];
-  for (const dv of dVendors) {
-    const code = String(dv.vendorCode ?? '').trim();
-    if (!code) continue;
-    const hits = byName.get(norm(dv.vendorName)) ?? [];
-    if (hits.length === 0) { unlinkedDhanam.push(`${code} ${dv.vendorName ?? ''}`.trim()); continue; }
-    for (const v of hits) {
-      if (v.vendorCode !== code) { await prisma.vendor.update({ where: { id: v.id }, data: { vendorCode: code, erpStatus: 'FROM DHANAM' } }); }
-      vendorsLinked++;
+  const ambiguous: string[] = [];
+  const dRaw = dVendors
+    .map((dv: any) => ({ code: String(dv.vendorCode ?? '').trim(), name: String(dv.vendorName ?? '').trim() }))
+    .filter((d: { code: string }) => d.code);
+  for (const v of ourVendors) {
+    const vUpper = String(v.name ?? '').trim().toUpperCase();
+    const exact = dRaw.filter((d) => norm(d.name) === norm(v.name));
+    let pick: { code: string; name: string } | null = null;
+    let how = 'FROM DHANAM';
+    if (exact.length === 1) {
+      pick = exact[0];
+    } else if (exact.length > 1) {
+      ambiguous.push(`${v.name}: ${exact.length} Dhanam codes have this exact name`);
+      continue;
+    } else {
+      // Dhanam name = our name + a place suffix, e.g. "A.L.A. PRODUCTZ-CBE"
+      const suffix = dRaw.filter((d) => {
+        const dn = d.name.toUpperCase();
+        return vUpper.length >= 4 && dn.startsWith(vUpper) && dn.length > vUpper.length && (dn[vUpper.length] === '-' || dn[vUpper.length] === ' ');
+      });
+      if (suffix.length === 1) {
+        pick = suffix[0];
+        how = 'FROM DHANAM (suffix match)';
+      } else if (suffix.length > 1) {
+        ambiguous.push(`${v.name}: several Dhanam names start with it`);
+        continue;
+      }
     }
+    if (!pick) continue;
+    linkedCodes.add(pick.code);
+    if (v.vendorCode !== pick.code || v.erpStatus !== how) {
+      await prisma.vendor.update({ where: { id: v.id }, data: { vendorCode: pick.code, erpStatus: how } });
+    }
+    vendorsLinked++;
   }
+  for (const d of dRaw) if (!linkedCodes.has(d.code)) unlinkedDhanam.push(`${d.code} ${d.name}`.trim());
 
   if (!onlyVendor) {
-    return NextResponse.json({ dhanamVendors: dVendors.length, vendorsLinked, unlinkedDhanamVendors: unlinkedDhanam.slice(0, 50), posSaved: 0, linesSaved: 0, linesClosed: 0, note: 'Vendor list refreshed. Open the invoice and press Sync POs to load that vendor\'s PO lines.' });
+    return NextResponse.json({ dhanamVendors: dVendors.length, vendorsLinked, unlinkedDhanamVendors: unlinkedDhanam.slice(0, 50), ambiguousVendors: ambiguous, posSaved: 0, linesSaved: 0, linesClosed: 0, note: 'Vendor list refreshed. Open the invoice and press Sync POs to load that vendor\'s PO lines.' });
   }
   if (!onlyVendor.vendorCode) {
     return NextResponse.json({ error: 'This vendor has no Dhanam code yet. Check the vendor name matches the Dhanam vendor master, then sync again.' }, { status: 400 });

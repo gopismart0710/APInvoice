@@ -51,11 +51,28 @@ export async function matchLineItems(
       const sug = suggestItem(code, li.description || '', candidates);
       switch (sug.status) {
         case 'SUGGESTED':
+          if (sug.confidence === 'HIGH') {
+            // High confidence (code start matches and description agrees): accept without a click,
+            // and save the mapping so the next invoice from this vendor matches exactly.
+            await prisma.itemMaster.upsert({
+              where: { clientId_matchAttribute: { clientId, matchAttribute: code } },
+              create: { clientId, matchAttribute: code, internalCode: sug.internalCode, internalDesc: sug.internalDesc },
+              update: {},
+            });
+            return {
+              matched: true,
+              internalCode: sug.internalCode,
+              internalDesc: sug.internalDesc,
+              matchStatus: 'AUTO_ACCEPTED',
+              matchReason: `Auto-accepted: ${sug.reason}`,
+              matchOptions: null as unknown,
+            };
+          }
           return {
             matched: false,
             internalCode: sug.internalCode,
             internalDesc: sug.internalDesc,
-            matchStatus: sug.confidence === 'HIGH' ? 'SUGGESTED_HIGH' : 'SUGGESTED_LOW',
+            matchStatus: 'SUGGESTED_LOW',
             matchReason: sug.reason,
             matchOptions: null as unknown,
           };

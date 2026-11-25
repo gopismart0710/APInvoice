@@ -1,12 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { dhanamFetch } from '@/lib/dhanam';
+import { dhanamFetch, num } from '@/lib/dhanam';
+
+const norm = (s: string | null | undefined) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Accepts a plain array, or an object with the list under `key` (as in the follow-up app's spec). */
+function listOf(data: any, key: string): any[] {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.[key])) return data[key];
+  return [];
+}
 
 /**
  * POST /api/po/sync[?clientId=...]
- * Pulls open POs from Dhanam for every LOCAL vendor of the client (all pages).
- * Each PO and PO line is stored by (client, poNumber) and (PO, poLineNo), so re-running is safe.
+ * Pulls from Dhanam (same endpoints the PO Follow-up app uses, see docs/ERP-API-SPEC.md):
+ *  1. GET /api/vendors      : Dhanam vendor master. Linked to our vendors by name (no GSTIN there yet).
+ *  2. GET /api/po/open-lines: open PO lines. Stored per PO number and line number.
+ * Open quantity = qty - grpoQty - closedQty. Lines that drop out of the snapshot are set to 0 open.
  */
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -15,53 +26,89 @@ export async function POST(req: NextRequest) {
   const clientId = session.role === 'SUPER_ADMIN' ? req.nextUrl.searchParams.get('clientId') ?? session.clientId : session.clientId;
   if (!clientId) return NextResponse.json({ error: 'clientId is required' }, { status: 400 });
 
-  const vendors = await prisma.vendor.findMany({ where: { clientId, vendorType: 'LOCAL', vendorCode: { not: null } } });
-  let posSaved = 0;
-  let linesSaved = 0;
-  const problems: string[] = [];
-
-  for (const v of vendors) {
-    try {
-      let page = 1;
-      for (;;) {
-        const { status, data } = await dhanamFetch(
-          `/api/po?vendorCode=${encodeURIComponent(v.vendorCode!)}&status=OPEN&page=${page}&pageSize=500`,
-        );
-        if (status !== 200) { problems.push(`${v.name}: Dhanam returned ${status}`); break; }
-
-        for (const po of data.pos ?? []) {
-          const header = await prisma.purchaseOrder.upsert({
-            where: { clientId_poNumber: { clientId, poNumber: String(po.poNumber) } },
-            create: { clientId, vendorCode: v.vendorCode!, poNumber: String(po.poNumber), poDate: po.poDate ?? null, erpLastModified: po.lastModified ?? null },
-            update: { vendorCode: v.vendorCode!, poDate: po.poDate ?? null, erpLastModified: po.lastModified ?? null, syncedAt: new Date() },
-          });
-          posSaved++;
-          for (const l of po.lines ?? []) {
-            const row = {
-              itemDescription: l.itemDescription ?? null,
-              uom: l.uom ?? null,
-              orderedQty: String(l.orderedQty ?? '0'),
-              receivedQty: String(l.receivedQty ?? '0'),
-              openQty: String(l.openQty ?? '0'),
-              rate: String(l.rate ?? '0'),
-              erpLastModified: l.lastModified ?? null,
-            };
-            await prisma.purchaseOrderLine.upsert({
-              where: { purchaseOrderId_poLineNo: { purchaseOrderId: header.id, poLineNo: Number(l.poLineNo) } },
-              create: { purchaseOrderId: header.id, poLineNo: Number(l.poLineNo), ...row },
-              update: row,
-            });
-            linesSaved++;
-          }
-        }
-        if (!data.hasMore) break;
-        page++;
-        if (page > 200) { problems.push(`${v.name}: stopped after 200 pages`); break; }
-      }
-    } catch (e) {
-      problems.push(`${v.name}: ${e instanceof Error ? e.message : 'failed'}`);
+  // 1. Vendor master
+  const vRes = await dhanamFetch('/api/vendors');
+  if (vRes.status !== 200) return NextResponse.json({ error: `Dhanam vendor master returned ${vRes.status}`, detail: vRes.data }, { status: 502 });
+  const dVendors = listOf(vRes.data, 'vendors');
+  const ourVendors = await prisma.vendor.findMany({ where: { clientId } });
+  const byName = new Map<string, typeof ourVendors>();
+  for (const v of ourVendors) {
+    const k = norm(v.name);
+    byName.set(k, [...(byName.get(k) ?? []), v]);
+  }
+  let vendorsLinked = 0;
+  const unlinkedDhanam: string[] = [];
+  for (const dv of dVendors) {
+    const code = String(dv.vendorCode ?? '').trim();
+    if (!code) continue;
+    const hits = byName.get(norm(dv.vendorName)) ?? [];
+    if (hits.length === 0) { unlinkedDhanam.push(`${code} ${dv.vendorName ?? ''}`.trim()); continue; }
+    for (const v of hits) {
+      if (v.vendorCode !== code) { await prisma.vendor.update({ where: { id: v.id }, data: { vendorCode: code, erpStatus: 'FROM DHANAM' } }); }
+      vendorsLinked++;
     }
   }
 
-  return NextResponse.json({ vendors: vendors.length, posSaved, linesSaved, problems });
+  // 2. Open PO lines
+  const pRes = await dhanamFetch('/api/po/open-lines');
+  if (pRes.status !== 200) return NextResponse.json({ error: `Dhanam PO lines returned ${pRes.status}`, detail: pRes.data }, { status: 502 });
+  const lines = listOf(pRes.data, 'lines');
+
+  let posSaved = 0;
+  let linesSaved = 0;
+  const seen = new Set<string>();
+  for (const l of lines) {
+    const poNumber = String(l.poNo ?? '').trim();
+    const vendorCode = String(l.vendorCode ?? '').trim();
+    if (!poNumber || !vendorCode) continue;
+    const header = await prisma.purchaseOrder.upsert({
+      where: { clientId_poNumber: { clientId, poNumber } },
+      create: { clientId, vendorCode, poNumber, poDate: l.poDate ?? null, erpLastModified: null },
+      update: { vendorCode, poDate: l.poDate ?? null, syncedAt: new Date() },
+    });
+    posSaved++;
+    const closed = l.lineStatus === 'C';
+    const qty = num(String(l.qty ?? 0));
+    const grpo = num(String(l.grpoQty ?? 0));
+    const closedQty = num(String(l.closedQty ?? 0));
+    const open = closed ? 0 : Math.max(0, qty - grpo - closedQty);
+    const row = {
+      itemDescription: [l.itemCode, l.itemName].filter(Boolean).join(' · ') || null,
+      uom: null,
+      orderedQty: String(qty),
+      receivedQty: String(grpo),
+      openQty: String(open),
+      rate: String(l.rate ?? 0),
+      erpLastModified: null,
+    };
+    const lineNo = Number(l.lineNo ?? 0);
+    await prisma.purchaseOrderLine.upsert({
+      where: { purchaseOrderId_poLineNo: { purchaseOrderId: header.id, poLineNo: lineNo } },
+      create: { purchaseOrderId: header.id, poLineNo: lineNo, ...row },
+      update: row,
+    });
+    seen.add(`${header.id}|${lineNo}`);
+    linesSaved++;
+  }
+
+  // Lines missing from the snapshot are closed in Dhanam: keep them (invoices may point at them), with 0 open.
+  let linesClosed = 0;
+  const pos = await prisma.purchaseOrder.findMany({ where: { clientId }, include: { lines: true } });
+  for (const po of pos) {
+    for (const pl of po.lines) {
+      if (!seen.has(`${po.id}|${pl.poLineNo}`) && pl.openQty !== '0') {
+        await prisma.purchaseOrderLine.update({ where: { id: pl.id }, data: { openQty: '0' } });
+        linesClosed++;
+      }
+    }
+  }
+
+  return NextResponse.json({
+    dhanamVendors: dVendors.length,
+    vendorsLinked,
+    unlinkedDhanamVendors: unlinkedDhanam.slice(0, 50),
+    posSaved,
+    linesSaved,
+    linesClosed,
+  });
 }

@@ -344,11 +344,11 @@ export default function Home() {
       setMarkBusy(false);
     }
   };
-  const syncPos = async () => {
-    const res = await fetch('/api/po/sync', { method: 'POST' });
+  const syncPos = async (vendorId?: string) => {
+    const res = await fetch(`/api/po/sync${vendorId ? `?vendorId=${encodeURIComponent(vendorId)}` : ''}`, { method: 'POST' });
     const data = await res.json();
     if (!res.ok) { window.alert(data.error || 'PO sync failed'); return; }
-    window.alert(`PO sync done: ${data.posSaved} PO(s), ${data.linesSaved} line(s).${data.problems?.length ? '\n' + data.problems.join('\n') : ''}`);
+    window.alert(data.note ? `${data.note}` : `PO sync done for this vendor: ${data.posSaved} PO(s), ${data.linesSaved} line(s), ${data.linesClosed} closed.`);
   };
 
   const [lineChoice, setLineChoice] = useState<Record<string, string>>({});
@@ -687,7 +687,7 @@ export default function Home() {
                     <>
                       <strong>Local vendor (PO matching)</strong>
                       {selected.vendor.vendorCode ? ` · ERP code ${selected.vendor.vendorCode}` : ' · not sent to ERP yet'}{' '}
-                      <button className="btn btn-sm btn-outline" onClick={syncPos}>Sync POs</button>
+                      <button className="btn btn-sm btn-outline" onClick={() => syncPos(selected.vendorId ?? undefined)}>Sync POs</button>
                     </>
                   ) : (
                     <button className="btn btn-sm btn-outline" disabled={markBusy || !selected.vendorId} onClick={() => markLocal(selected.vendorId!)}>

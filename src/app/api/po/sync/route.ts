@@ -27,6 +27,13 @@ export async function POST(req: NextRequest) {
   const clientId = session.role === 'SUPER_ADMIN' ? req.nextUrl.searchParams.get('clientId') ?? session.clientId : session.clientId;
   if (!clientId) return NextResponse.json({ error: 'clientId is required' }, { status: 400 });
 
+  const vendorId = req.nextUrl.searchParams.get('vendorId');
+  let onlyVendor: { id: string; vendorCode: string | null } | null = null;
+  if (vendorId) {
+    onlyVendor = await prisma.vendor.findFirst({ where: { id: vendorId, clientId }, select: { id: true, vendorCode: true } });
+    if (!onlyVendor) return NextResponse.json({ error: 'Vendor not found' }, { status: 404 });
+  }
+
   // 1. Vendor master
   const vRes = await dhanamFetch('/api/po/vendors');
   if (vRes.status !== 200) return NextResponse.json({ error: `Dhanam vendor master returned ${vRes.status}`, detail: vRes.data }, { status: 502 });
@@ -50,8 +57,16 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 2. Open PO lines
-  const pRes = await dhanamFetch('/api/po/open-lines');
+  if (!onlyVendor) {
+    return NextResponse.json({ dhanamVendors: dVendors.length, vendorsLinked, unlinkedDhanamVendors: unlinkedDhanam.slice(0, 50), posSaved: 0, linesSaved: 0, linesClosed: 0, note: 'Vendor list refreshed. Open the invoice and press Sync POs to load that vendor\'s PO lines.' });
+  }
+  if (!onlyVendor.vendorCode) {
+    return NextResponse.json({ error: 'This vendor has no Dhanam code yet. Check the vendor name matches the Dhanam vendor master, then sync again.' }, { status: 400 });
+  }
+  const code = onlyVendor.vendorCode;
+
+  // 2. Open PO lines for this vendor only
+  const pRes = await dhanamFetch('/api/po/vendor-open-lines?vendorCode=' + encodeURIComponent(code));
   if (pRes.status !== 200) return NextResponse.json({ error: `Dhanam PO lines returned ${pRes.status}`, detail: pRes.data }, { status: 502 });
   const lines = listOf(pRes.data, 'lines');
 
@@ -99,7 +114,7 @@ export async function POST(req: NextRequest) {
   let cursor: string | undefined = undefined;
   for (;;) {
     const page: { id: string; openQty: string; poLineNo: number; purchaseOrderId: string }[] = await prisma.purchaseOrderLine.findMany({
-      where: { purchaseOrder: { clientId }, openQty: { not: '0' } },
+      where: { purchaseOrder: { clientId, vendorCode: code }, openQty: { not: '0' } },
       select: { id: true, openQty: true, poLineNo: true, purchaseOrderId: true },
       take: 1000,
       orderBy: { id: 'asc' },

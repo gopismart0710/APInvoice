@@ -1,8 +1,7 @@
 /**
  * Calls to Dhanam's ERP API (vendor master + PO retrieval).
  * Settings come from the server env file: DHANAM_API_BASE_URL and DHANAM_API_KEY.
- * Auth header: "Authorization: Bearer <key>". If Dhanam asks for a different header,
- * change it in this one place.
+ * Auth header: "x-api-key: <key>" (tested on the server: Dhanam returns 401 for Bearer, 200 for x-api-key).
  */
 export async function dhanamFetch(path: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; data: any }> {
   const base = process.env.DHANAM_API_BASE_URL;
@@ -10,7 +9,7 @@ export async function dhanamFetch(path: string, init: { method?: string; body?: 
   if (!base || !key) throw new Error('Dhanam API is not configured (DHANAM_API_BASE_URL / DHANAM_API_KEY missing)');
   const res = await fetch(base.replace(/\/$/, '') + path, {
     method: init.method ?? 'GET',
-    headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { 'x-api-key': key, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
     body: init.body ? JSON.stringify(init.body) : undefined,
     cache: 'no-store',
   });

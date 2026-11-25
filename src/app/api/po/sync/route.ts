@@ -9,6 +9,7 @@ const norm = (s: string | null | undefined) => String(s || '').toLowerCase().rep
 function listOf(data: any, key: string): any[] {
   if (Array.isArray(data)) return data;
   if (Array.isArray(data?.[key])) return data[key];
+  if (Array.isArray(data?.data)) return data.data;
   return [];
 }
 
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (!clientId) return NextResponse.json({ error: 'clientId is required' }, { status: 400 });
 
   // 1. Vendor master
-  const vRes = await dhanamFetch('/api/vendors');
+  const vRes = await dhanamFetch('/api/po/vendors');
   if (vRes.status !== 200) return NextResponse.json({ error: `Dhanam vendor master returned ${vRes.status}`, detail: vRes.data }, { status: 502 });
   const dVendors = listOf(vRes.data, 'vendors');
   const ourVendors = await prisma.vendor.findMany({ where: { clientId } });

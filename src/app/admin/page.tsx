@@ -129,7 +129,7 @@ export default function AdminPage() {
   const [manualPayment, setManualPayment] = useState({ planTier: 'PACK_200', amountRupees: '', periodDays: '30', referenceNote: '' });
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
-  const [editUser, setEditUser] = useState({ name: '', email: '', password: '' });
+  const [editUser, setEditUser] = useState({ name: '', email: '', password: '', role: '' });
   const [savingUser, setSavingUser] = useState(false);
 
   // Item Master / Vendor Master upload — CLIENT_ADMIN only, for their own store. Not
@@ -264,13 +264,13 @@ export default function AdminPage() {
 
   const startEditUser = (u: UserRow) => {
     setEditingUserId(u.id);
-    setEditUser({ name: u.name, email: u.email, password: '' });
+    setEditUser({ name: u.name, email: u.email, password: '', role: u.role });
     setError(null);
   };
 
   const cancelEditUser = () => {
     setEditingUserId(null);
-    setEditUser({ name: '', email: '', password: '' });
+    setEditUser({ name: '', email: '', password: '', role: '' });
   };
 
   const saveEditUser = async (id: string) => {
@@ -278,6 +278,8 @@ export default function AdminPage() {
     setError(null);
     const patch: Record<string, string> = { name: editUser.name, email: editUser.email };
     if (editUser.password) patch.password = editUser.password;
+    const current = users.find((x) => x.id === id);
+    if (isSuperAdmin && editUser.role && current && editUser.role !== current.role) patch.role = editUser.role;
     const res = await fetch(`/api/admin/users/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -868,7 +870,15 @@ export default function AdminPage() {
                           <td><input value={editUser.name} onChange={(e) => setEditUser({ ...editUser, name: e.target.value })} style={inputSm} /></td>
                           <td><input type="email" value={editUser.email} onChange={(e) => setEditUser({ ...editUser, email: e.target.value })} style={inputSm} /></td>
                           <td><input type="password" placeholder="Leave blank to keep" minLength={8} value={editUser.password} onChange={(e) => setEditUser({ ...editUser, password: e.target.value })} style={inputSm} /></td>
-                          <td>{ROLE_LABEL[u.role]}</td>
+                          <td>
+                            {isSuperAdmin && u.role !== 'SUPER_ADMIN' ? (
+                              <select value={editUser.role} onChange={(e) => setEditUser({ ...editUser, role: e.target.value })} style={inputSm}>
+                                <option value="CLIENT_STAFF">Client Staff</option>
+                                <option value="CLIENT_ADMIN">Client Admin</option>
+                                <option value="SCANNER">Scanner (capture only)</option>
+                              </select>
+                            ) : ROLE_LABEL[u.role]}
+                          </td>
                           <td style={{ display: 'flex', gap: 6 }}>
                             <button className="btn btn-primary btn-sm" disabled={savingUser} onClick={() => saveEditUser(u.id)}>{savingUser ? 'Saving…' : 'Save'}</button>
                             <button className="btn btn-outline btn-sm" onClick={cancelEditUser}>Cancel</button>

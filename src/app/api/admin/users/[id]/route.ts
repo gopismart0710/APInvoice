@@ -47,6 +47,27 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
     data.passwordHash = await hashPassword(body.password);
   }
+  // Trustline admin may change a client login's role (staff / client admin / scanner).
+  // Scanner logins count against the client's scanner allowance, as on creation.
+  if (session.role === 'SUPER_ADMIN' && body.role !== undefined) {
+    const allowedRoles = ['CLIENT_STAFF', 'CLIENT_ADMIN', 'SCANNER'];
+    if (!allowedRoles.includes(body.role)) {
+      return NextResponse.json({ error: 'Role must be Client Staff, Client Admin or Scanner' }, { status: 400 });
+    }
+    const target = await prisma.user.findUnique({ where: { id: params.id } });
+    if (!target) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    if (target.role === 'SUPER_ADMIN') return NextResponse.json({ error: 'Trustline admin roles cannot be changed here' }, { status: 400 });
+    if (target.role !== body.role && body.role === 'SCANNER' && target.clientId) {
+      const client = await prisma.client.findUnique({ where: { id: target.clientId } });
+      const people = await prisma.user.count({ where: { clientId: target.clientId, role: { in: ['CLIENT_ADMIN', 'CLIENT_STAFF'] } } });
+      const scanners = await prisma.user.count({ where: { clientId: target.clientId, role: 'SCANNER', id: { not: target.id } } });
+      const allowance = people + (client?.extraScanners ?? 0);
+      if (scanners + 1 > allowance) {
+        return NextResponse.json({ error: `Scanner limit reached for this client (${scanners} of ${allowance}). Allow an extra scanner first.` }, { status: 409 });
+      }
+    }
+    if (target.role !== body.role) data.role = body.role;
+  }
   // Only SUPER_ADMIN may move a user between clients/roles — CLIENT_ADMIN can only
   // touch name/email/password for their own already-scoped CLIENT_STAFF accounts.
   if (session.role === 'SUPER_ADMIN' && body.clientId !== undefined) data.clientId = body.clientId || null;

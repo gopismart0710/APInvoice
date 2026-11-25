@@ -10,6 +10,9 @@ interface ClientRow {
   requiresApproval: boolean;
   outputMode: 'EXCEL' | 'ERP' | 'BOTH';
   erpType: string | null;
+  erpBaseUrl?: string | null;
+  erpHeader?: string | null;
+  erpKeySaved?: boolean;
   planTier: string;
   topUpInvoices?: number;
   gstin?: string | null;
@@ -787,6 +790,29 @@ export default function AdminPage() {
                             placeholder="e.g. SAP"
                             onBlur={(e) => { if (e.target.value !== (selectedClient.erpType ?? '')) updateClient(selectedClient.id, { erpType: e.target.value }); }}
                             style={{ ...inputSm, width: 140 }}
+                          />
+                        </LabeledRow>
+                        <LabeledRow label="ERP address">
+                          <input
+                            defaultValue={selectedClient.erpBaseUrl ?? ''}
+                            placeholder="http://address:port (from your ERP team)"
+                            onBlur={(e) => { const v = e.target.value.trim(); if (v !== (selectedClient.erpBaseUrl ?? '')) updateClient(selectedClient.id, { erpBaseUrl: v }); }}
+                            style={{ ...inputSm, width: 260 }}
+                          />
+                        </LabeledRow>
+                        <LabeledRow label="ERP key header">
+                          <input
+                            defaultValue={selectedClient.erpHeader ?? 'X-Api-Key'}
+                            onBlur={(e) => { const v = e.target.value.trim() || 'X-Api-Key'; if (v !== (selectedClient.erpHeader ?? 'X-Api-Key')) updateClient(selectedClient.id, { erpHeader: v }); }}
+                            style={{ ...inputSm, width: 140 }}
+                          />
+                        </LabeledRow>
+                        <LabeledRow label="ERP key">
+                          <input
+                            type="password"
+                            placeholder={selectedClient.erpKeySaved ? 'Saved. Type to replace' : 'Not set'}
+                            onBlur={(e) => { const v = e.target.value.trim(); if (v) { updateClient(selectedClient.id, { erpKey: v, erpKeySaved: true }); e.target.value = ''; } }}
+                            style={{ ...inputSm, width: 200 }}
                           />
                         </LabeledRow>
                       </div>

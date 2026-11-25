@@ -1,15 +1,13 @@
+import type { ErpConnection } from './erp-config';
+
 /**
- * Calls to Dhanam's ERP API (vendor master + PO retrieval).
- * Settings come from the server env file: DHANAM_API_BASE_URL and DHANAM_API_KEY.
- * Auth header: "x-api-key: <key>" (tested on the server: Dhanam returns 401 for Bearer, 200 for x-api-key).
+ * Calls to a client's ERP API. The address, header name and key come from that client's
+ * saved settings (Admin > Clients), not from the server environment file.
  */
-export async function dhanamFetch(path: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; data: any }> {
-  const base = process.env.DHANAM_API_BASE_URL;
-  const key = process.env.DHANAM_API_KEY;
-  if (!base || !key) throw new Error('Dhanam API is not configured (DHANAM_API_BASE_URL / DHANAM_API_KEY missing)');
-  const res = await fetch(base.replace(/\/$/, '') + path, {
+export async function dhanamFetch(erp: ErpConnection, path: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; data: any }> {
+  const res = await fetch(erp.baseUrl.replace(/\/$/, '') + path, {
     method: init.method ?? 'GET',
-    headers: { 'x-api-key': key, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { [erp.header]: erp.key, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
     body: init.body ? JSON.stringify(init.body) : undefined,
     cache: 'no-store',
   });

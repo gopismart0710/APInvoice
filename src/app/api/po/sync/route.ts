@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { dhanamFetch, num } from '@/lib/dhanam';
+import { getClientErp } from '@/lib/erp-config';
 
 const norm = (s: string | null | undefined) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -34,8 +35,11 @@ export async function POST(req: NextRequest) {
     if (!onlyVendor) return NextResponse.json({ error: 'Vendor not found' }, { status: 404 });
   }
 
+  const erp = await getClientErp(clientId);
+  if (!erp) return NextResponse.json({ error: 'Connect this client\'s ERP first (Admin > Clients: ERP address, header and key).' }, { status: 409 });
+
   // 1. Vendor master
-  const vRes = await dhanamFetch('/api/po/vendors');
+  const vRes = await dhanamFetch(erp, '/api/po/vendors');
   if (vRes.status !== 200) return NextResponse.json({ error: `Dhanam vendor master returned ${vRes.status}`, detail: vRes.data }, { status: 502 });
   const dVendors = listOf(vRes.data, 'vendors');
   const ourVendors = await prisma.vendor.findMany({ where: { clientId } });
@@ -88,7 +92,7 @@ export async function POST(req: NextRequest) {
   const code = onlyVendor.vendorCode;
 
   // 2. Open PO lines for this vendor only
-  const pRes = await dhanamFetch('/api/po/vendor-open-lines?vendorCode=' + encodeURIComponent(code));
+  const pRes = await dhanamFetch(erp, '/api/po/vendor-open-lines?vendorCode=' + encodeURIComponent(code));
   if (pRes.status !== 200) return NextResponse.json({ error: `Dhanam PO lines returned ${pRes.status}`, detail: pRes.data }, { status: 502 });
   const lines = listOf(pRes.data, 'lines');
 

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { PLAN_INVOICE_LIMIT, normalizeTier } from '@/lib/razorpay';
 import { isValidGstin } from '@/lib/gst-checks';
+import { cleanBaseUrl, cleanHeader, encryptKey, hostAllowed, publicErp, readStored, Stored } from '@/lib/erp-config';
 
 /**
  * PATCH /api/clients/:id — SUPER_ADMIN only. This is what makes "requires approval"
@@ -48,10 +49,38 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     data.currentPeriodEnd = new Date(base.getTime() + body.extendDays * 24 * 60 * 60 * 1000);
   }
 
+  // ERP connection for this client. The key is encrypted before it is saved and is never returned.
+  if (body.erpBaseUrl !== undefined || body.erpHeader !== undefined || body.erpKey !== undefined) {
+    const current = await prisma.client.findUnique({ where: { id: params.id } });
+    let next: Stored = { ...readStored(current?.erpConfig) };
+    if (body.erpBaseUrl !== undefined) {
+      const raw = String(body.erpBaseUrl || '').trim();
+      if (!raw) {
+        next = {};
+      } else {
+        const base = cleanBaseUrl(raw);
+        if (!base) return NextResponse.json({ error: 'The ERP address must start with http:// or https:// and must not contain a login.' }, { status: 400 });
+        if (!(await hostAllowed(new URL(base).hostname))) return NextResponse.json({ error: 'That ERP address is not public. Use the address your ERP team gives you.' }, { status: 400 });
+        next.baseUrl = base;
+      }
+    }
+    if (body.erpHeader !== undefined) {
+      const h = cleanHeader(body.erpHeader);
+      if (!h) return NextResponse.json({ error: 'The header name can use letters, digits and dashes only.' }, { status: 400 });
+      next.header = h;
+    }
+    if (typeof body.erpKey === 'string' && body.erpKey.trim()) {
+      try { next.keyEnc = encryptKey(body.erpKey.trim()); }
+      catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 500 }); }
+    }
+    data.erpConfig = next;
+  }
+
   if (Object.keys(data).length === 0) {
     return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 });
   }
 
-  const client = await prisma.client.update({ where: { id: params.id }, data });
-  return NextResponse.json({ client });
+  const updated = await prisma.client.update({ where: { id: params.id }, data });
+  const { erpConfig, ...rest } = updated;
+  return NextResponse.json({ client: { ...rest, ...publicErp(erpConfig) } });
 }

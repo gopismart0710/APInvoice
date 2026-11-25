@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { PLAN_INVOICE_LIMIT, normalizeTier } from '@/lib/razorpay';
+import { publicErp } from '@/lib/erp-config';
 
 /**
  * Client list/create — SUPER_ADMIN only. Lists every retailer on the platform, so a
@@ -13,7 +14,8 @@ export async function GET() {
     return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
   }
   const clients = await prisma.client.findMany({ orderBy: { createdAt: 'asc' } });
-  return NextResponse.json({ clients }, { headers: { 'Cache-Control': 'no-store' } });
+  const safe = clients.map(({ erpConfig, ...rest }) => ({ ...rest, ...publicErp(erpConfig) }));
+  return NextResponse.json({ clients: safe }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(req: NextRequest) {

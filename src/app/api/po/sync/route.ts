@@ -93,15 +93,29 @@ export async function POST(req: NextRequest) {
   }
 
   // Lines missing from the snapshot are closed in Dhanam: keep them (invoices may point at them), with 0 open.
+  // Only ids are loaded (not whole PO trees) and closed in batches, to keep memory low on large histories.
   let linesClosed = 0;
-  const pos = await prisma.purchaseOrder.findMany({ where: { clientId }, include: { lines: true } });
-  for (const po of pos) {
-    for (const pl of po.lines) {
-      if (!seen.has(`${po.id}|${pl.poLineNo}`) && pl.openQty !== '0') {
-        await prisma.purchaseOrderLine.update({ where: { id: pl.id }, data: { openQty: '0' } });
-        linesClosed++;
-      }
+  const toClose: string[] = [];
+  let cursor: string | undefined = undefined;
+  for (;;) {
+    const page: { id: string; openQty: string; poLineNo: number; purchaseOrderId: string }[] = await prisma.purchaseOrderLine.findMany({
+      where: { purchaseOrder: { clientId }, openQty: { not: '0' } },
+      select: { id: true, openQty: true, poLineNo: true, purchaseOrderId: true },
+      take: 1000,
+      orderBy: { id: 'asc' },
+      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+    });
+    if (page.length === 0) break;
+    for (const pl of page) {
+      if (!seen.has(`${pl.purchaseOrderId}|${pl.poLineNo}`)) toClose.push(pl.id);
     }
+    cursor = page[page.length - 1].id;
+    if (page.length < 1000) break;
+  }
+  for (let i = 0; i < toClose.length; i += 500) {
+    const chunk = toClose.slice(i, i + 500);
+    const r = await prisma.purchaseOrderLine.updateMany({ where: { id: { in: chunk } }, data: { openQty: '0' } });
+    linesClosed += r.count;
   }
 
   return NextResponse.json({

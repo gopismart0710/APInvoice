@@ -37,6 +37,7 @@ model Client {
   vendors           Vendor[]
   items             ItemMaster[]
   invoices          Invoice[]
+  purchaseOrders    PurchaseOrder[]
   users             User[]
   payments          Payment[]
 }
@@ -141,9 +142,46 @@ model Vendor {
   layoutTemplate    Json?                             // learned extraction hints for repeat invoices from this vendor (Q4)
   createdAt         DateTime      @default(now())
 
+  vendorType        String        @default("STANDARD") // STANDARD = OEM/item-master matching; LOCAL = PO matching
+  markedBy          String?
+  markedAt          DateTime?
+  erpSentAt         DateTime?
+  erpStatus         String?
+
   invoices          Invoice[]
 
   @@unique([clientId, gstin])
+}
+
+model PurchaseOrder {
+  id                String              @id @default(cuid())
+  clientId          String
+  client            Client              @relation(fields: [clientId], references: [id])
+  vendorCode        String              // the ERP vendor code this PO belongs to
+  poNumber          String
+  poDate            String?
+  erpLastModified   String?
+  syncedAt          DateTime            @default(now())
+  lines             PurchaseOrderLine[]
+
+  @@unique([clientId, poNumber])
+}
+
+model PurchaseOrderLine {
+  id                String      @id @default(cuid())
+  purchaseOrderId   String
+  purchaseOrder     PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  poLineNo          Int
+  itemDescription   String?
+  uom               String?
+  orderedQty        String
+  receivedQty       String
+  openQty           String
+  rate              String
+  erpLastModified   String?
+  lineItems         LineItem[]
+
+  @@unique([purchaseOrderId, poLineNo])
 }
 
 // Item master — Q4/Q6: maps a vendor's manufacturer part no./code to the client's internal code+description
@@ -232,6 +270,8 @@ model LineItem {
   matchStatus       String?                               // EXACT | SUGGESTED_HIGH | SUGGESTED_LOW | ALERT_DESCRIPTION_MISMATCH | CHOOSE | UNMATCHED | CONFIRMED
   matchReason       String?                               // plain-language reason shown to the reviewer
   matchOptions      Json?                                 // candidate items when the reviewer must choose
+  poLineId          String?                               // PO line matched by hand (LOCAL vendors)
+  poLine            PurchaseOrderLine? @relation(fields: [poLineId], references: [id])
 }
 
 // The scanned page image(s) of an invoice, kept only until it is exported (then deleted)

@@ -10,6 +10,7 @@ import { SupportWidget } from '@/components/SupportWidget';
 interface LineItem {
   id: string;
   vendorItemCode: string;
+  poLineId?: string | null;
   matchedInternalCode: string | null;
   matched: boolean;
   matchStatus: string | null;
@@ -49,7 +50,8 @@ interface Invoice {
   pageCount: number;
   sourceFileName: string | null;
   createdAt: string;
-  vendor: { name: string } | null;
+  vendorId?: string | null;
+  vendor: { name: string; vendorType?: string; vendorCode?: string | null } | null;
   lineItems: LineItem[];
 }
 
@@ -281,6 +283,72 @@ export default function Home() {
   const cancelDuplicateUpload = () => {
     setDuplicateInfo(null);
     setPendingUpload(null);
+  };
+
+  // ---- Local vendors: manual PO matching ----
+  type PoOpt = { poLineId: string; poNumber: string; poLineNo: number; itemDescription: string | null; rate: string; openQty: number };
+  const [poOptions, setPoOptions] = useState<Record<string, PoOpt[]>>({});
+  const [poPick, setPoPick] = useState<Record<string, string>>({});
+  const [poBusy, setPoBusy] = useState<string | null>(null);
+  const [markBusy, setMarkBusy] = useState(false);
+  const loadPoOptions = async (invoiceId: string, lineId: string) => {
+    setPoBusy(lineId);
+    try {
+      const res = await fetch(`/api/invoices/${invoiceId}/lines/${lineId}/po-options`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) { window.alert(data.error || 'Could not load PO lines'); return; }
+      setPoOptions((prev) => ({ ...prev, [lineId]: data.options ?? [] }));
+    } finally {
+      setPoBusy(null);
+    }
+  };
+  const matchPo = async (invoiceId: string, lineId: string, poLineId: string) => {
+    setPoBusy(lineId);
+    try {
+      const res = await fetch(`/api/invoices/${invoiceId}/lines/${lineId}/po-match`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ poLineId }),
+      });
+      const data = await res.json();
+      if (!res.ok) { window.alert(data.error || 'Could not match this line'); return; }
+      setSelected(data.invoice);
+      setPoOptions((prev) => { const next = { ...prev }; delete next[lineId]; return next; });
+    } finally {
+      setPoBusy(null);
+    }
+  };
+  const unmatchPo = async (invoiceId: string, lineId: string) => {
+    if (!window.confirm('Remove the PO match for this line?')) return;
+    setPoBusy(lineId);
+    try {
+      const res = await fetch(`/api/invoices/${invoiceId}/lines/${lineId}/po-match`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) { window.alert(data.error || 'Could not remove the match'); return; }
+      setSelected(data.invoice);
+    } finally {
+      setPoBusy(null);
+    }
+  };
+  const markLocal = async (vendorId: string) => {
+    if (!window.confirm('Mark this vendor as local (no OEM part numbers)? It will be sent to the ERP vendor master.')) return;
+    setMarkBusy(true);
+    try {
+      const res = await fetch(`/api/vendors/${vendorId}/local`, { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) { window.alert(`${data.error ?? 'Could not mark vendor'}${data.detail ? ': ' + JSON.stringify(data.detail) : ''}`); }
+      if (data.vendor) {
+        setSelected((prev) => prev && prev.vendor ? { ...prev, vendor: { ...prev.vendor, vendorType: 'LOCAL', vendorCode: data.vendor.vendorCode } } : prev);
+      }
+    } finally {
+      setMarkBusy(false);
+    }
+  };
+  const syncPos = async () => {
+    const res = await fetch('/api/po/sync', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) { window.alert(data.error || 'PO sync failed'); return; }
+    window.alert(`PO sync done: ${data.posSaved} PO(s), ${data.linesSaved} line(s).${data.problems?.length ? '\n' + data.problems.join('\n') : ''}`);
   };
 
   const [lineChoice, setLineChoice] = useState<Record<string, string>>({});
@@ -613,6 +681,21 @@ export default function Home() {
             <div className="detail-grid">
               <div><div className="field-label">Vendor</div><div className="field-value">{selected.vendor?.name ?? '—'}</div></div>
               <div><div className="field-label">Vendor GSTIN</div><div className="field-value">{selected.vendorGstin ?? '—'}</div></div>
+              {selected.vendor && (
+                <div style={{ gridColumn: '1 / -1', fontSize: 13 }}>
+                  {selected.vendor.vendorType === 'LOCAL' ? (
+                    <>
+                      <strong>Local vendor (PO matching)</strong>
+                      {selected.vendor.vendorCode ? ` · ERP code ${selected.vendor.vendorCode}` : ' · not sent to ERP yet'}{' '}
+                      <button className="btn btn-sm btn-outline" onClick={syncPos}>Sync POs</button>
+                    </>
+                  ) : (
+                    <button className="btn btn-sm btn-outline" disabled={markBusy || !selected.vendorId} onClick={() => markLocal(selected.vendorId!)}>
+                      {markBusy ? 'Sending...' : 'Mark as local vendor (no part numbers, match to PO)'}
+                    </button>
+                  )}
+                </div>
+              )}
               <div><div className="field-label">Buyer GSTIN Match</div><div className="field-value">{selected.buyerGstinMatched === null ? '—' : selected.buyerGstinMatched ? '✓ Match' : '✗ Mismatch'}</div></div>
               <div><div className="field-label">PO No</div><div className="field-value">{selected.poNumber || '—'}</div></div>
               <div><div className="field-label">Date</div><div className="field-value">{selected.invoiceDate ?? '—'}</div></div>
@@ -679,12 +762,51 @@ export default function Home() {
                     const invTaxable = n(selected.taxableAmount);
                     const invGst = n(selected.cgst) + n(selected.sgst) + n(selected.igst);
                     const derived = !hasLineGst && invTaxable > 0 && invGst > 0 ? Math.round((invGst / invTaxable) * 100) : null;
+                    const isLocal = selected.vendor?.vendorType === 'LOCAL';
                     return (
                     <tr key={li.id}>
                       <td>{li.vendorItemCode}</td>
                       <td>
-                        {li.matched ? <span className="matched">{li.matchedInternalCode}</span> : null}
-                        {!li.matched && li.matchStatus === 'CHOOSE' && li.matchOptions && li.matchOptions.length > 0 && (
+                        {isLocal && (li.poLineId ? (
+                          <div style={{ fontSize: 12 }}>
+                            <span className="matched">PO matched</span>
+                            <div>{li.matchReason}</div>
+                            <button className="btn btn-sm btn-outline" disabled={poBusy === li.id} onClick={() => unmatchPo(selected.id, li.id)}>Unmatch</button>
+                          </div>
+                        ) : (
+                          <div style={{ background: '#fff4e5', border: '1px solid #f0b35a', borderRadius: 6, padding: 6, fontSize: 12, minWidth: 200 }}>
+                            {poOptions[li.id] === undefined ? (
+                              <button className="btn btn-sm" disabled={poBusy === li.id} onClick={() => loadPoOptions(selected.id, li.id)}>
+                                {poBusy === li.id ? 'Loading...' : 'Find PO line'}
+                              </button>
+                            ) : poOptions[li.id].length === 0 ? (
+                              <div>No open PO line for this vendor. Sync POs, then try again.</div>
+                            ) : (
+                              <>
+                                <select
+                                  value={poPick[li.id] ?? poOptions[li.id][0].poLineId}
+                                  onChange={(e) => setPoPick({ ...poPick, [li.id]: e.target.value })}
+                                  style={{ fontSize: 12, width: '100%', marginBottom: 4 }}
+                                >
+                                  {poOptions[li.id].map((o) => (
+                                    <option key={o.poLineId} value={o.poLineId}>
+                                      PO {o.poNumber} / line {o.poLineNo} · {o.itemDescription ?? ''} · rate {o.rate} · open {o.openQty}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  className="btn btn-sm"
+                                  disabled={poBusy === li.id}
+                                  onClick={() => matchPo(selected.id, li.id, poPick[li.id] ?? poOptions[li.id][0].poLineId)}
+                                >
+                                  {poBusy === li.id ? 'Saving...' : 'Match to PO'}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        ))}
+                        {!isLocal && li.matched ? <span className="matched">{li.matchedInternalCode}</span> : null}
+                        {!isLocal && !li.matched && li.matchStatus === 'CHOOSE' && li.matchOptions && li.matchOptions.length > 0 && (
                           <div style={{ background: '#fff4e5', border: '1px solid #f0b35a', borderRadius: 6, padding: 6, fontSize: 12, minWidth: 180 }}>
                             <div style={{ marginBottom: 4 }}>{li.matchReason}</div>
                             <select
@@ -711,7 +833,7 @@ export default function Home() {
                             </button>
                           </div>
                         )}
-                        {!li.matched && li.matchStatus !== 'CHOOSE' && li.matchedInternalCode && (li.matchStatus === 'SUGGESTED_HIGH' || li.matchStatus === 'SUGGESTED_LOW' || li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH') && (
+                        {!isLocal && !li.matched && li.matchStatus !== 'CHOOSE' && li.matchedInternalCode && (li.matchStatus === 'SUGGESTED_HIGH' || li.matchStatus === 'SUGGESTED_LOW' || li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH') && (
                           <div style={{ background: li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH' ? '#fdecea' : '#fff4e5', border: `1px solid ${li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH' ? '#e0736b' : '#f0b35a'}`, borderRadius: 6, padding: 6, fontSize: 12, minWidth: 180 }}>
                             <div><strong>{li.matchedInternalCode}</strong> {li.matchStatus === 'ALERT_DESCRIPTION_MISMATCH' ? '(check: description differs)' : li.matchStatus === 'SUGGESTED_LOW' ? '(low confidence)' : '(suggested)'}</div>
                             <div style={{ marginBottom: 4 }}>{li.matchReason}</div>
@@ -724,7 +846,7 @@ export default function Home() {
                             </button>
                           </div>
                         )}
-                        {!li.matched && li.matchStatus === 'UNMATCHED' && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>not in item master</span>}
+                        {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>not in item master</span>}
                       </td>
                       <td>{li.description}</td>
                       <td>{li.hsn}</td>

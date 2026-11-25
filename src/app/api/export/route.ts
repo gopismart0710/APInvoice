@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   if (!invoiceId) return NextResponse.json({ error: 'invoiceId is required' }, { status: 400 });
 
   if (session.role === 'SCANNER') return NextResponse.json({ error: 'Scanner logins can only capture invoices' }, { status: 403 });
-  const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { client: true } });
+  const invoice = await prisma.invoice.findUnique({ where: { id: invoiceId }, include: { client: true, vendor: true } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
   if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
@@ -31,8 +31,22 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Invoice is pending approval and cannot be exported yet' }, { status: 409 });
   }
 
+  const isLocalVendor = invoice.vendor?.vendorType === 'LOCAL';
+
+  // LOCAL vendors (non-OEM parts): every line must be matched to a PO line by hand.
+  if (isLocalVendor) {
+    const unmatchedPo = await prisma.lineItem.count({ where: { invoiceId, poLineId: null } });
+    if (unmatchedPo > 0) {
+      return NextResponse.json(
+        { error: `${unmatchedPo} line(s) need a PO line matched before export. Open the invoice and match each line to its PO.` },
+        { status: 409 },
+      );
+    }
+  }
+
   // Block export while any line still needs a reviewer's decision on its item code.
-  const openItemChecks = await prisma.lineItem.count({
+  // Not applied to LOCAL vendors, whose lines are matched to PO lines instead.
+  const openItemChecks = isLocalVendor ? 0 : await prisma.lineItem.count({
     where: {
       invoiceId,
       matched: false,

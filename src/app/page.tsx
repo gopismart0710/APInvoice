@@ -638,7 +638,7 @@ export default function Home() {
       <Footer />
 
       {selected && (
-        <div className="detail-overlay" style={poPanel ? { right: 'auto', width: '50vw', alignItems: 'flex-start', justifyContent: 'center' } : undefined} onClick={() => { if (!poPanel) setSelected(null); }}>
+        <div className="detail-overlay" style={poPanel ? { right: 'auto', width: '50vw', height: '100vh', overflowY: 'auto', alignItems: 'flex-start', justifyContent: 'center' } : undefined} onClick={() => { if (!poPanel) setSelected(null); }}>
           <div className="detail-panel" style={poPanel ? { maxWidth: 'none', width: '100%' } : pageImgs.length ? { maxWidth: 1300 } : undefined} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
@@ -690,7 +690,7 @@ export default function Home() {
               const chosen = poPick[lineId] ?? opts[0]?.poLineId;
               const inv = selected.lineItems.find((x) => x.id === lineId);
               return createPortal(
-                <div style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: '50vw', zIndex: 1100, background: '#fff', boxShadow: '-4px 0 16px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', padding: 16, gap: 10, boxSizing: 'border-box' }}>
+                <div style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: '50vw', zIndex: 1100, background: '#fff', boxShadow: '-4px 0 16px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', padding: 16, gap: 10, boxSizing: 'border-box', overflow: 'hidden' }}>
                   <div>
                     <div>
                       <div style={{ fontSize: 12, color: '#666' }}>Vendor on this invoice</div>
@@ -701,7 +701,7 @@ export default function Home() {
                       <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>Compare the PO date and rate below with the invoice before you match.</div>
                     </div>
                     <input autoFocus placeholder="Search PO no, description, rate" value={poSearch} onChange={(e) => setPoSearch(e.target.value)} style={{ padding: 8, fontSize: 14, border: '1px solid #ccc', borderRadius: 6 }} />
-                    <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #eee', borderRadius: 6, minHeight: 0 }}>
+                    <div style={{ overflowY: 'auto', flex: '1 1 auto', minHeight: 0, maxHeight: 'calc(100vh - 250px)', border: '1px solid #eee', borderRadius: 6 }}>
                       {shown.length === 0 && <div style={{ padding: 12 }}>No PO line matches the search.</div>}
                       {shown.map((o) => (
                         <label key={o.poLineId} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: '1px solid #f2f2f2', cursor: 'pointer', background: chosen === o.poLineId ? '#eef6ff' : undefined }}>

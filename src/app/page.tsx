@@ -637,7 +637,7 @@ export default function Home() {
       <Footer />
 
       {selected && (
-        <div className="detail-overlay" onClick={() => setSelected(null)}>
+        <div className="detail-overlay" style={poPanel ? { right: 'auto', width: '50vw', alignItems: 'flex-start', justifyContent: 'center' } : undefined} onClick={() => { if (!poPanel) setSelected(null); }}>
           <div className="detail-panel" style={pageImgs.length ? { maxWidth: 1300 } : undefined} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
@@ -688,15 +688,15 @@ export default function Home() {
               const shown = opts.filter((o) => !q || `${o.poNumber} ${o.poLineNo} ${o.itemDescription ?? ''} ${o.rate}`.toLowerCase().includes(q));
               const chosen = poPick[lineId] ?? opts[0]?.poLineId;
               return (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={() => { setPoPanel(null); setImgThumb(false); }}>
-                  <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 10, width: 'min(900px, 100%)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: 16, gap: 10 }}>
+                <div style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: '50vw', zIndex: 1100, background: '#fff', boxShadow: '-4px 0 16px rgba(0,0,0,0.25)', display: 'flex', flexDirection: 'column', padding: 16, gap: 10, boxSizing: 'border-box' }}>
+                  <div>
                     <div>
                       <div style={{ fontSize: 12, color: '#666' }}>Vendor on this invoice</div>
                       <div style={{ fontWeight: 600, fontSize: 16 }}>{selected.vendor?.name ?? '—'}{selected.vendor?.vendorCode ? ` · Dhanam code ${selected.vendor.vendorCode}` : ' · no Dhanam code yet'}</div>
                       <div style={{ fontSize: 12, color: '#666' }}>Check that the PO line below belongs to this vendor before you match.</div>
                     </div>
                     <input autoFocus placeholder="Search PO no, description, rate" value={poSearch} onChange={(e) => setPoSearch(e.target.value)} style={{ padding: 8, fontSize: 14, border: '1px solid #ccc', borderRadius: 6 }} />
-                    <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #eee', borderRadius: 6, minHeight: 200 }}>
+                    <div style={{ overflowY: 'auto', flex: 1, border: '1px solid #eee', borderRadius: 6, minHeight: 0 }}>
                       {shown.length === 0 && <div style={{ padding: 12 }}>No PO line matches the search.</div>}
                       {shown.map((o) => (
                         <label key={o.poLineId} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: '1px solid #f2f2f2', cursor: 'pointer', background: chosen === o.poLineId ? '#eef6ff' : undefined }}>

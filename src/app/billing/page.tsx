@@ -12,6 +12,13 @@ declare global {
   }
 }
 
+// Annual = 10 months' price, for a 365-day period. Keep in step with ANNUAL_PAID_MONTHS in src/lib/razorpay.ts.
+const ANNUAL_PAID_MONTHS = 10;
+// Annual invoice quota = monthly quota x this. Keep in step with ANNUAL_INVOICE_MULTIPLIER in src/lib/razorpay.ts.
+const ANNUAL_INVOICE_MULTIPLIER = 12;
+
+type Billing = 'MONTHLY' | 'ANNUAL';
+
 interface BillingInfo {
   client: {
     name: string;
@@ -45,6 +52,7 @@ export default function BillingPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [chosenPlan, setChosenPlan] = useState<PackTier | null>(null);
+  const [billing, setBilling] = useState<Billing>('MONTHLY');
   const [topUpUnits, setTopUpUnits] = useState(1);
 
   useEffect(() => {
@@ -65,6 +73,11 @@ export default function BillingPage() {
       .catch(() => {});
   }, []);
 
+  function priceFor(tier: PackTier): number {
+    if (!info) return 0;
+    return billing === 'ANNUAL' ? info.planPrices[tier] * ANNUAL_PAID_MONTHS : info.planPrices[tier];
+  }
+
   async function pay(planTier?: PackTier, topUp?: { units: number }) {
     setError('');
     setLoading(true);
@@ -72,7 +85,7 @@ export default function BillingPage() {
       const res = await fetch('/api/billing/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(topUp ? { kind: 'TOPUP', units: topUp.units } : { planTier }),
+        body: JSON.stringify(topUp ? { kind: 'TOPUP', units: topUp.units } : { planTier, billing }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -90,7 +103,7 @@ export default function BillingPage() {
         amount: data.amount,
         currency: data.currency,
         name: 'TInvoice',
-        description: topUp ? 'Invoice top-up' : 'Subscription payment',
+        description: topUp ? 'Invoice top-up' : billing === 'ANNUAL' ? 'Annual subscription' : 'Subscription payment',
         order_id: data.orderId,
         prefill: { name: data.companyName, email: data.email, contact: data.phone },
         theme: { color: '#0b2545' },
@@ -118,6 +131,31 @@ export default function BillingPage() {
   }
 
   const currentTier: PackTier = normalizeTier(info?.client.planTier);
+  const selectedTier: PackTier = chosenPlan ?? currentTier;
+  const periodWord = billing === 'ANNUAL' ? '/year incl. GST' : '/month incl. GST';
+
+  const billingToggle = (
+    <div style={{ display: 'flex', gap: 0, marginBottom: 12, border: '1px solid #ccc', borderRadius: 8, overflow: 'hidden', width: 'fit-content' }}>
+      {(['MONTHLY', 'ANNUAL'] as Billing[]).map((b) => (
+        <button
+          key={b}
+          type="button"
+          onClick={() => setBilling(b)}
+          style={{
+            padding: '6px 12px',
+            fontSize: 12,
+            border: 'none',
+            background: billing === b ? '#0b2545' : '#fff',
+            color: billing === b ? '#fff' : '#333',
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {b === 'MONTHLY' ? 'Monthly' : 'Annual (2 months free)'}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <>
@@ -191,6 +229,7 @@ export default function BillingPage() {
             {!info.client.subscriptionOverride && info.client.status !== 'ACTIVE' && (
               <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
                 <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Choose a plan to subscribe</p>
+                {billingToggle}
                 <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
                   {info.packTiers.map((tier) => (
                     <button
@@ -202,22 +241,24 @@ export default function BillingPage() {
                         textAlign: 'left',
                         padding: 10,
                         borderRadius: 8,
-                        border: (chosenPlan ?? currentTier) === tier ? '2px solid #0b2545' : '1px solid #ddd',
-                        background: (chosenPlan ?? currentTier) === tier ? '#f2f6fb' : '#fff',
+                        border: selectedTier === tier ? '2px solid #0b2545' : '1px solid #ddd',
+                        background: selectedTier === tier ? '#f2f6fb' : '#fff',
                         cursor: 'pointer',
                       }}
                     >
-                      <div style={{ fontWeight: 700, fontSize: 13 }}>{info.planLimits[tier]} invoices</div>
-                      <div style={{ fontSize: 15, fontWeight: 700 }}>₹{info.planPrices[tier]}<span style={{ fontSize: 11, fontWeight: 400 }}>/month incl. GST</span></div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>
+                        {billing === 'ANNUAL' ? info.planLimits[tier] * ANNUAL_INVOICE_MULTIPLIER : info.planLimits[tier]} invoices{billing === 'ANNUAL' ? ' / year' : ''}
+                      </div>
+                      <div style={{ fontSize: 15, fontWeight: 700 }}>₹{priceFor(tier)}<span style={{ fontSize: 11, fontWeight: 400 }}>{periodWord}</span></div>
                     </button>
                   ))}
                 </div>
                 <button
-                  onClick={() => pay(chosenPlan ?? currentTier)}
+                  onClick={() => pay(selectedTier)}
                   disabled={loading}
                   style={{ padding: '10px 16px', borderRadius: 8, background: '#0b2545', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}
                 >
-                  {loading ? 'Processing…' : `Pay ₹${info.planPrices[chosenPlan ?? currentTier]} & subscribe`}
+                  {loading ? 'Processing…' : `Pay ₹${priceFor(selectedTier)} & subscribe`}
                 </button>
               </div>
             )}
@@ -225,9 +266,10 @@ export default function BillingPage() {
             {!info.client.subscriptionOverride && info.client.status === 'ACTIVE' && (
               <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
                 <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Renew or change plan</p>
+                {billingToggle}
                 <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
                   {info.packTiers.map((tier) => {
-                    const sel = (chosenPlan ?? currentTier) === tier;
+                    const sel = selectedTier === tier;
                     return (
                       <button
                         key={tier}
@@ -236,24 +278,26 @@ export default function BillingPage() {
                         style={{ flex: 1, textAlign: 'left', padding: 10, borderRadius: 8, border: sel ? '2px solid #0b2545' : '1px solid #ddd', background: sel ? '#f2f6fb' : '#fff', cursor: 'pointer' }}
                       >
                         <div style={{ fontWeight: 700, fontSize: 13 }}>{info.planLimits[tier]} invoices{tier === currentTier ? ' (current)' : ''}</div>
-                        <div style={{ fontSize: 15, fontWeight: 700 }}>₹{info.planPrices[tier]}<span style={{ fontSize: 11, fontWeight: 400 }}>/month incl. GST</span></div>
+                        <div style={{ fontSize: 15, fontWeight: 700 }}>₹{priceFor(tier)}<span style={{ fontSize: 11, fontWeight: 400 }}>{periodWord}</span></div>
                       </button>
                     );
                   })}
                 </div>
                 <button
-                  onClick={() => pay(chosenPlan ?? currentTier)}
+                  onClick={() => pay(selectedTier)}
                   disabled={loading}
                   style={{ padding: '10px 16px', borderRadius: 8, background: '#0b2545', color: '#fff', border: 'none', fontWeight: 600, cursor: 'pointer' }}
                 >
                   {loading
                     ? 'Processing…'
-                    : (chosenPlan ?? currentTier) === currentTier
-                      ? `Renew early — pay ₹${info.planPrices[chosenPlan ?? currentTier]}`
-                      : `Switch to ${chosenPlan ? info.planLimits[chosenPlan] : ''}-invoice pack — pay ₹${info.planPrices[chosenPlan ?? currentTier]}`}
+                    : selectedTier === currentTier
+                      ? `Renew early — pay ₹${priceFor(selectedTier)}`
+                      : `Switch to ${info.planLimits[selectedTier]}-invoice pack — pay ₹${priceFor(selectedTier)}`}
                 </button>
                 <p style={{ margin: '8px 0 0', fontSize: 11, color: '#666' }}>
-                  Each plan payment starts a fresh 30-day period from today (unused invoices and top-ups do not carry over).
+                  {billing === 'ANNUAL'
+                    ? 'An annual payment starts a fresh 365-day period from today (unused invoices and top-ups do not carry over).'
+                    : 'Each plan payment starts a fresh 30-day period from today (unused invoices and top-ups do not carry over).'}
                 </p>
               </div>
             )}

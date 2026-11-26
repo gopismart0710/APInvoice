@@ -23,6 +23,17 @@ export const PLAN_PRICES_WITH_GST: Record<PackTier, number> = {
   PACK_1000: Math.round(PLAN_PRICES.PACK_1000 * (1 + GST_RATE)),
 };
 
+// Annual plan: the customer pays for 10 months and gets 12 months (365 days).
+export const ANNUAL_PAID_MONTHS = 10;
+export const ANNUAL_PERIOD_DAYS = 365;
+// Invoice quota for an annual period = the monthly quota x this multiplier.
+// Change here if the annual quota should be different.
+export const ANNUAL_INVOICE_MULTIPLIER = 12;
+
+export function annualPriceWithGst(tier: PackTier): number {
+  return PLAN_PRICES_WITH_GST[tier] * ANNUAL_PAID_MONTHS;
+}
+
 export const PLAN_INVOICE_LIMIT: Record<PackTier, number> = PACK_INVOICES;
 
 // Top-up: extra invoices added to the CURRENT period only (they expire with it).

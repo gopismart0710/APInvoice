@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { getRazorpay, PLAN_PRICES_WITH_GST, TOPUP_SIZE, TOPUP_PRICE_WITH_GST, TOPUP_MAX_UNITS, normalizeTier } from '@/lib/razorpay';
+import {
+  getRazorpay,
+  PLAN_PRICES_WITH_GST,
+  annualPriceWithGst,
+  TOPUP_SIZE,
+  TOPUP_PRICE_WITH_GST,
+  TOPUP_MAX_UNITS,
+  normalizeTier,
+} from '@/lib/razorpay';
 
 /**
  * POST /api/billing/create-order
- * body: { planTier? } — optional; defaults to the client's current planTier. Lets a
- * TRIAL/GRACE_PERIOD/PENDING_PAYMENT client pick a pack (200 / 500 / 1,000 invoices) right when they
- * subscribe, not just renew whatever they were on before.
+ * body: { planTier?, billing?: 'MONTHLY' | 'ANNUAL', kind?, units? }
+ * planTier defaults to the client's current planTier. billing defaults to MONTHLY.
+ * ANNUAL = 10 months' price for a 365-day period (see ANNUAL_PAID_MONTHS in razorpay.ts).
  *
  * Authenticated (CLIENT_ADMIN/CLIENT_STAFF). Used for first-time activation out of
  * TRIAL/GRACE_PERIOD/PENDING_PAYMENT, and for renewing after SUSPENDED (period lapsed).
@@ -21,7 +29,7 @@ export async function POST(req: NextRequest) {
   const client = await prisma.client.findUnique({ where: { id: session.clientId } });
   if (!client) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
 
-  let body: { planTier?: string; kind?: string; units?: number } = {};
+  let body: { planTier?: string; kind?: string; units?: number; billing?: string } = {};
   try {
     body = await req.json();
   } catch {
@@ -36,10 +44,16 @@ export async function POST(req: NextRequest) {
   const units = Math.min(Math.max(Math.floor(Number(body.units) || 1), 1), TOPUP_MAX_UNITS);
 
   const planTier = normalizeTier(body.planTier ?? client.planTier);
+  const annual = !isTopUp && body.billing === 'ANNUAL';
 
   // GST-inclusive — this is the actual amount charged via Razorpay, same figure shown
   // on /billing.
-  const amountPaise = (isTopUp ? TOPUP_PRICE_WITH_GST * units : PLAN_PRICES_WITH_GST[planTier]) * 100;
+  const rupees = isTopUp
+    ? TOPUP_PRICE_WITH_GST * units
+    : annual
+      ? annualPriceWithGst(planTier)
+      : PLAN_PRICES_WITH_GST[planTier];
+  const amountPaise = rupees * 100;
 
   try {
     const razorpay = getRazorpay();
@@ -47,7 +61,8 @@ export async function POST(req: NextRequest) {
       amount: amountPaise,
       currency: 'INR',
       receipt: `renew_${client.id}_${Date.now()}`,
-      notes: { clientId: client.id, planTier, kind: isTopUp ? 'topup' : 'renew' },
+      // billing is read back by /api/billing/verify to set the period length.
+      notes: { clientId: client.id, planTier, kind: isTopUp ? 'topup' : 'renew', billing: annual ? 'annual' : 'monthly' },
     });
 
     await prisma.payment.create({

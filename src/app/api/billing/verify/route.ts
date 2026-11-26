@@ -1,9 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession, createSessionCookie, SESSION_COOKIE } from '@/lib/auth';
-import { verifyRazorpaySignature, PLAN_INVOICE_LIMIT, normalizeTier } from '@/lib/razorpay';
+import {
+  getRazorpay,
+  verifyRazorpaySignature,
+  PLAN_INVOICE_LIMIT,
+  ANNUAL_PERIOD_DAYS,
+  ANNUAL_INVOICE_MULTIPLIER,
+  normalizeTier,
+} from '@/lib/razorpay';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** POST /api/billing/verify — same signature check as signup/verify, but for a renewal. */
 export async function POST(req: NextRequest) {
@@ -43,8 +51,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, topUp: payment.topUpInvoices });
   }
 
+  // Read back whether this order was an annual purchase (set in create-order's notes).
+  let annual = false;
+  try {
+    const order: any = await getRazorpay().orders.fetch(razorpay_order_id);
+    annual = order?.notes?.billing === 'annual';
+  } catch (err) {
+    console.error('[billing/verify] could not read order', err);
+    return NextResponse.json(
+      { error: 'Payment received but we could not confirm your plan. Please refresh, or contact support.' },
+      { status: 502 },
+    );
+  }
+
   const periodStart = new Date();
-  const periodEnd = new Date(periodStart.getTime() + THIRTY_DAYS_MS);
+  const periodEnd = annual
+    ? new Date(periodStart.getTime() + ANNUAL_PERIOD_DAYS * DAY_MS)
+    : new Date(periodStart.getTime() + THIRTY_DAYS_MS);
 
   await prisma.payment.update({
     where: { id: payment.id },
@@ -54,13 +77,14 @@ export async function POST(req: NextRequest) {
   // The pack paid for here (possibly chosen fresh at this checkout, via create-order's
   // planTier body param) is what takes effect. A new period also resets any top-up.
   const tier = normalizeTier(payment.planTier);
+  const invoiceLimit = PLAN_INVOICE_LIMIT[tier] * (annual ? ANNUAL_INVOICE_MULTIPLIER : 1);
   await prisma.client.update({
     where: { id: session.clientId },
     data: {
       status: 'ACTIVE',
       currentPeriodEnd: periodEnd,
       planTier: tier,
-      invoiceLimit: PLAN_INVOICE_LIMIT[tier],
+      invoiceLimit,
       topUpInvoices: 0,
       trialEndsAt: null,
       graceEndsAt: null,
@@ -71,7 +95,7 @@ export async function POST(req: NextRequest) {
   // reads to redirect) reflects the just-paid ACTIVE status immediately, instead of
   // bouncing them back to /billing until they next log in.
   const token = await createSessionCookie({ ...session, clientStatus: 'ACTIVE', trialEndsAt: null, graceEndsAt: null });
-  const res = NextResponse.json({ ok: true });
+  const res = NextResponse.json({ ok: true, annual });
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',

@@ -1,0 +1,38 @@
+
+// ---- LR (lorry receipt) freight allocation (fix73) ----
+// Plain string fields for statuses, matching the rest of this schema.
+
+model LorryReceipt {
+  id              String          @id @default(cuid())
+  clientId        String
+  client          Client          @relation(fields: [clientId], references: [id])
+  lrNumber        String
+  lrDate          String?
+  transporterName String
+  transporterCode String?                          // T-code from ERP vendor master, null if not matched
+  amountPaise     Int                              // LR amount in paise
+  paymentType     String                           // PAID | TO_PAY
+  boxes           Int             @default(0)
+  createdBy       String?
+  createdAt       DateTime        @default(now())
+  allocations     LrAllocation[]
+
+  @@unique([clientId, lrNumber, transporterName])
+}
+
+model LrAllocation {
+  id              String          @id @default(cuid())
+  lrId            String
+  lr              LorryReceipt    @relation(fields: [lrId], references: [id], onDelete: Cascade)
+  invoiceId       String
+  invoice         Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amountPaise     Int
+  status          String          @default("PENDING")   // PENDING | APPROVED | REJECTED
+  enteredBy       String?
+  approvedBy      String?
+  approvedAt      DateTime?
+  erpStatus       String?                                // NOT_SENT | SENT | FAILED (ERP push comes later)
+  createdAt       DateTime        @default(now())
+
+  @@unique([lrId, invoiceId])
+}

@@ -33,6 +33,7 @@ model Client {
   extraScanners     Int           @default(0)          // Trustline-granted scanner logins beyond one per user (discretionary, no billing in this tool)
   subscriptionOverride Boolean    @default(false)      // SUPER_ADMIN switch: bypass ALL billing rules (status, trial/grace, invoice limit) — e.g. direct-invoiced or complimentary accounts
   razorpayCustomerId String?
+  rcmRatePercent    String?                          # LR transporter RCM rate, e.g. 18 (pending CA confirmation)
 
   vendors           Vendor[]
   items             ItemMaster[]
@@ -40,6 +41,7 @@ model Client {
   purchaseOrders    PurchaseOrder[]
   users             User[]
   payments          Payment[]
+  lorryReceipts     LorryReceipt[]
 }
 
 enum PlanTier {
@@ -231,6 +233,7 @@ model Invoice {
 
   lineItems         LineItem[]
   pages             InvoicePage[]
+  lrAllocations     LrAllocation[]
 
   createdAt         DateTime        @default(now())
 
@@ -309,4 +312,42 @@ model ExtractionUsage {
 
   @@index([clientId, createdAt])
   @@index([createdAt])
+}
+
+// ---- LR (lorry receipt) freight allocation (fix73) ----
+// Plain string fields for statuses, matching the rest of this schema.
+
+model LorryReceipt {
+  id              String          @id @default(cuid())
+  clientId        String
+  client          Client          @relation(fields: [clientId], references: [id])
+  lrNumber        String
+  lrDate          String?
+  transporterName String
+  transporterCode String?                          // T-code from ERP vendor master, null if not matched
+  amountPaise     Int                              // LR amount in paise
+  paymentType     String                           // PAID | TO_PAY
+  boxes           Int             @default(0)
+  createdBy       String?
+  createdAt       DateTime        @default(now())
+  allocations     LrAllocation[]
+
+  @@unique([clientId, lrNumber, transporterName])
+}
+
+model LrAllocation {
+  id              String          @id @default(cuid())
+  lrId            String
+  lr              LorryReceipt    @relation(fields: [lrId], references: [id], onDelete: Cascade)
+  invoiceId       String
+  invoice         Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amountPaise     Int
+  status          String          @default("PENDING")   // PENDING | APPROVED | REJECTED
+  enteredBy       String?
+  approvedBy      String?
+  approvedAt      DateTime?
+  erpStatus       String?                                // NOT_SENT | SENT | FAILED (ERP push comes later)
+  createdAt       DateTime        @default(now())
+
+  @@unique([lrId, invoiceId])
 }

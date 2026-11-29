@@ -33,7 +33,7 @@ model Client {
   extraScanners     Int           @default(0)          // Trustline-granted scanner logins beyond one per user (discretionary, no billing in this tool)
   subscriptionOverride Boolean    @default(false)      // SUPER_ADMIN switch: bypass ALL billing rules (status, trial/grace, invoice limit) — e.g. direct-invoiced or complimentary accounts
   razorpayCustomerId String?
-  rcmRatePercent    String?                          # LR transporter RCM rate, e.g. 18 (pending CA confirmation)
+  rcmRatePercent    String?                          // LR transporter RCM rate, e.g. 18 (pending CA confirmation)
 
   vendors           Vendor[]
   items             ItemMaster[]

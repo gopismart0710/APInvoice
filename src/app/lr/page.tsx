@@ -165,6 +165,7 @@ export default function LrPage() {
     <>
       <Header isAdmin={isAdmin} />
       <div className="container">
+        <p style={{ marginTop: 0, marginBottom: 8 }}><a href="/" style={{ fontSize: 14 }}>&larr; Back to invoices</a></p>
         <h1 style={{ fontSize: 22 }}>Lorry receipts (freight)</h1>
 
         <div className="card">

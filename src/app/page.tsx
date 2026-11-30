@@ -501,6 +501,9 @@ export default function Home() {
             )}
           </div>
           {uploadError && <div style={{ color: 'var(--danger)', marginTop: 12, fontSize: 14 }}>{uploadError}</div>}
+          <div style={{ textAlign: 'center', marginTop: 10 }}>
+            <a href="/lr" className="btn btn-outline btn-sm">Lorry receipts (freight)</a>
+          </div>
           <div style={{ textAlign: 'center', marginTop: 14 }}>
             <button type="button" className="btn btn-outline btn-sm" onClick={openScanFlow}>
               📷 Or scan with camera instead

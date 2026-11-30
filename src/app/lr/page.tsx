@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import AllocationWizard from './AllocationWizard';
 import { Header, Footer } from '@/components/Chrome';
 
 interface Row {
@@ -52,6 +53,11 @@ export default function LrPage() {
   const [active, setActive] = useState<string | null>(null);
   const [alloc, setAlloc] = useState({ invoiceId: '', amount: '' });
   const [busy, setBusy] = useState(false);
+  const [wizardLr, setWizardLr] = useState<{ id: string; lrNumber: string; transporter: string; balance: string } | null>(null);
+  const [reading, setReading] = useState(false);
+  const [readNote, setReadNote] = useState<string | null>(null);
+  const [matchNote, setMatchNote] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const load = async () => {
     const res = await fetch('/api/lrs', { cache: 'no-store' });
@@ -67,6 +73,47 @@ export default function LrPage() {
     fetch('/api/invoices', { cache: 'no-store' }).then((r) => r.json()).then((d) => setInvoices(d.invoices ?? []));
   }, []);
 
+
+  const readFile = async (file: File) => {
+    setError(null);
+    setReadNote(null);
+    setMatchNote(null);
+    setReading(true);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+      const res = await fetch('/api/lrs/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base64, mimeType: file.type }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error ?? 'Could not read this LR'); return; }
+      const f = data.fields;
+      setForm({
+        lrNumber: f.lrNumber,
+        lrDate: f.lrDate,
+        transporterName: f.transporterName,
+        amount: f.amount,
+        paymentType: f.paymentType === 'TO_PAY' ? 'TO_PAY' : 'PAID',
+        boxes: f.boxes,
+      });
+      setReadNote(f.confidenceNote || null);
+      if (f.paymentType === 'UNKNOWN') setReadNote((n) => (n ? n + ' ' : '') + 'Payment type was not clear: please choose Paid or To pay.');
+      if (data.transporterMatch === 'NOT_FOUND') setMatchNote('This transporter is not in the vendor master yet. Check the name before saving.');
+      if (data.transporterMatch === 'AMBIGUOUS') setMatchNote('More than one vendor matches this transporter. Check the name before saving.');
+      if (data.transporterMatch === 'MATCHED') setMatchNote(`Matched to vendor code ${f.transporterCode}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not read this LR');
+    } finally {
+      setReading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
 
   const createLr = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,6 +168,15 @@ export default function LrPage() {
         <h1 style={{ fontSize: 22 }}>Lorry receipts (freight)</h1>
 
         <div className="card">
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+            <button type="button" className="btn btn-outline btn-sm" disabled={reading} onClick={() => fileRef.current?.click()}>
+              {reading ? 'Reading LR…' : 'Upload LR photo or PDF to fill the form'}
+            </button>
+            <input ref={fileRef} type="file" accept="image/*,application/pdf" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) readFile(f); }} />
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Check every field before saving.</span>
+          </div>
+          {readNote && <div style={{ fontSize: 13, background: '#fff6e5', border: '1px solid #f1d59b', borderRadius: 6, padding: 8, marginBottom: 8 }}>{readNote}</div>}
+          {matchNote && <div style={{ fontSize: 13, background: '#eef5ff', border: '1px solid #bcd6f5', borderRadius: 6, padding: 8, marginBottom: 8 }}>{matchNote}</div>}
           <form onSubmit={createLr} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
             <input placeholder="LR number" required value={form.lrNumber} onChange={(e) => setForm({ ...form, lrNumber: e.target.value })} />
             <input placeholder="LR date (optional)" value={form.lrDate} onChange={(e) => setForm({ ...form, lrDate: e.target.value })} />
@@ -197,13 +253,10 @@ export default function LrPage() {
                               </tbody>
                             </table>
                             {!r.fullyAllocated && (
-                              <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                                <select value={alloc.invoiceId} onChange={(e) => setAlloc({ ...alloc, invoiceId: e.target.value })}>
-                                  <option value="">Choose invoice</option>
-                                  {invoices.map((i) => <option key={i.id} value={i.id}>{i.invoiceNumber}{i.totalAmount ? ` · ₹${i.totalAmount}` : ''}</option>)}
-                                </select>
-                                <input placeholder="Amount to allocate (₹)" inputMode="decimal" value={alloc.amount} onChange={(e) => setAlloc({ ...alloc, amount: e.target.value })} />
-                                <button className="btn btn-sm" disabled={busy || !alloc.invoiceId || !alloc.amount} onClick={() => allocate(rec.id)}>Allocate</button>
+                              <div style={{ marginTop: 10 }}>
+                                <button className="btn btn-sm btn-primary" onClick={() => setWizardLr({ id: rec.id, lrNumber: r.lrNumber, transporter: r.transporter, balance: r.balance })}>
+                                  Allocate freight (wizard)
+                                </button>
                               </div>
                             )}
                           </td>
@@ -218,6 +271,14 @@ export default function LrPage() {
         </div>
       </div>
       <Footer />
+      {wizardLr && (
+        <AllocationWizard
+          lr={wizardLr}
+          invoices={invoices}
+          onClose={() => setWizardLr(null)}
+          onDone={() => { setWizardLr(null); load(); }}
+        />
+      )}
     </>
   );
 }

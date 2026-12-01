@@ -4,6 +4,8 @@ import { prisma } from './prisma';
 // Standard default columns (Q9) — used when a client has no custom columnMapping saved.
 const STANDARD_COLUMNS: { header: string; key: string; width?: number }[] = [
   { header: 'Invoice No', key: 'invoiceNumber', width: 16 },
+  { header: 'Sl No', key: 'slNo', width: 7 },
+  { header: 'Page', key: 'pageNumber', width: 7 },
   { header: 'Invoice Date', key: 'invoiceDate', width: 12 },
   { header: 'PO No', key: 'poNumber', width: 14 },
   { header: 'Vendor Name', key: 'vendorName', width: 22 },
@@ -94,7 +96,7 @@ function allocateLineGst(
 export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: string; buffer: Buffer }> {
   const invoice = await prisma.invoice.findUniqueOrThrow({
     where: { id: invoiceId },
-    include: { lineItems: true, client: true, vendor: true },
+    include: { lineItems: { orderBy: [{ lineNo: 'asc' }, { id: 'asc' }] }, client: true, vendor: true },
   });
 
   const columns: { header: string; key: string; width?: number }[] =
@@ -130,6 +132,8 @@ export async function buildInvoiceExcel(invoiceId: string): Promise<{ filename: 
       vendorGstin: invoice.vendorGstin,
       billToAddress: invoice.billToAddress,
       shipToAddress: invoice.shipToAddress,
+      slNo: li.lineNo ?? idx + 1,
+      pageNumber: li.pageNumber,
       vendorItemCode: li.vendorItemCode,
       matchedInternalCode: li.matchedInternalCode ?? '',
       description: li.description,

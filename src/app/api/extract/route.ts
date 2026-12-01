@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
+import { reconcileInvoice } from '@/lib/digit-reconcile';
 import { prisma } from '@/lib/prisma';
 import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
@@ -139,6 +141,32 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // Cross-check totals. A 6/8 correction is applied only when exactly one correction ties the totals.
+    const reconcile = reconcileInvoice({
+      taxableAmount: merged.taxableAmount ?? '',
+      cgst: merged.cgst ?? '',
+      sgst: merged.sgst ?? '',
+      igst: merged.igst ?? '',
+      totalAmount: merged.totalAmount ?? '',
+      lineItems: merged.lineItems.map((li) => ({ total: li.total ?? '', discount: li.discount ?? '' })),
+    });
+    if (reconcile.status === 'corrected') {
+      merged.taxableAmount = reconcile.invoice.taxableAmount;
+      merged.cgst = reconcile.invoice.cgst;
+      merged.sgst = reconcile.invoice.sgst;
+      merged.igst = reconcile.invoice.igst;
+      merged.totalAmount = reconcile.invoice.totalAmount;
+      merged.lineItems.forEach((li, i) => {
+        li.total = reconcile.invoice.lineItems[i]?.total ?? li.total;
+        li.discount = reconcile.invoice.lineItems[i]?.discount ?? li.discount;
+      });
+    }
+    const reconcileNotes = reconcile.status === 'ok' ? null : {
+      status: reconcile.status,
+      corrections: reconcile.corrections,
+      notes: reconcile.notes,
+    };
+
     const sharedFields = {
       vendorId: vendor?.id,
       sourceFileName: fileName || null,
@@ -160,10 +188,12 @@ export async function POST(req: NextRequest) {
         .toFixed(2),
       totalAmount: merged.totalAmount,
       pageCount: merged.pageCount,
+      reconcileNotes: reconcileNotes ?? Prisma.DbNull,
       status: client.requiresApproval ? ('PENDING_REVIEW' as const) : ('APPROVED' as const),
     };
     const lineItemRows = merged.lineItems.map((li, idx) => ({
       pageNumber: li.pageNumber,
+      lineNo: idx + 1,
       vendorItemCode: li.vendorItemCode,
       matchedInternalCode: matchedLineItems[idx]?.internalCode,
       matched: matchedLineItems[idx]?.matched ?? false,

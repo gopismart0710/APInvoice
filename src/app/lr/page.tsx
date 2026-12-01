@@ -38,7 +38,7 @@ interface InvoiceOption {
   totalAmount: string | null;
 }
 
-const EMPTY = { lrNumber: '', lrDate: '', transporterName: '', amount: '', paymentType: 'PAID', boxes: '' };
+const EMPTY = { lrNumber: '', lrDate: '', transporterName: '', amount: '', paymentType: '', boxes: '', transporterCode: '' };
 
 export default function LrPage() {
   const [rows, setRows] = useState<Row[]>([]);
@@ -57,6 +57,7 @@ export default function LrPage() {
   const [reading, setReading] = useState(false);
   const [readNote, setReadNote] = useState<string | null>(null);
   const [matchNote, setMatchNote] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<{ vendorCode: string; vendorName: string }[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = async () => {
@@ -99,14 +100,18 @@ export default function LrPage() {
         lrDate: f.lrDate,
         transporterName: f.transporterName,
         amount: f.amount,
-        paymentType: f.paymentType === 'TO_PAY' ? 'TO_PAY' : 'PAID',
+        paymentType: f.paymentType === 'TO_PAY' || f.paymentType === 'PAID' ? f.paymentType : '',
         boxes: f.boxes,
+        transporterCode: f.transporterCode ?? '',
       });
+      setCandidates(data.candidates ?? []);
       setReadNote(f.confidenceNote || null);
-      if (f.paymentType === 'UNKNOWN') setReadNote((n) => (n ? n + ' ' : '') + 'Payment type was not clear: please choose Paid or To pay.');
-      if (data.transporterMatch === 'NOT_FOUND') setMatchNote('This transporter is not in the vendor master yet. Check the name before saving.');
-      if (data.transporterMatch === 'AMBIGUOUS') setMatchNote('More than one vendor matches this transporter. Check the name before saving.');
-      if (data.transporterMatch === 'MATCHED') setMatchNote(`Matched to vendor code ${f.transporterCode}.`);
+      if (f.paymentType === 'UNKNOWN') setReadNote((n) => (n ? n + ' ' : '') + 'Payment type was not clear: choose Paid or To pay below.');
+      if (data.transporterMatch === 'NOT_FOUND') setMatchNote('This transporter was not found in the ERP vendor master. Check the name before saving.');
+      if (data.transporterMatch === 'AMBIGUOUS') setMatchNote('This name matches more than one ERP vendor. Choose the right one below.');
+      if (data.transporterMatch === 'MATCHED') setMatchNote(`Matched to ERP vendor code ${f.transporterCode}.`);
+      if (data.transporterMatch === 'NO_ERP') setMatchNote('ERP is not connected for this client, so the transporter code could not be checked.');
+      if (data.transporterMatch === 'ERP_ERROR') setMatchNote('Could not reach the ERP vendor master just now. Try again, or save without a code and check later.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not read this LR');
     } finally {
@@ -118,6 +123,14 @@ export default function LrPage() {
   const createLr = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (form.paymentType !== 'PAID' && form.paymentType !== 'TO_PAY') {
+      setError('Choose Paid or To pay before saving.');
+      return;
+    }
+    if (candidates.length > 1 && !form.transporterCode) {
+      setError('This transporter matches more than one ERP vendor. Choose the right one first.');
+      return;
+    }
     setBusy(true);
     const res = await fetch('/api/lrs', {
       method: 'POST',
@@ -177,13 +190,23 @@ export default function LrPage() {
             <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Check every field before saving.</span>
           </div>
           {readNote && <div style={{ fontSize: 13, background: '#fff6e5', border: '1px solid #f1d59b', borderRadius: 6, padding: 8, marginBottom: 8 }}>{readNote}</div>}
+          {candidates.length > 1 && (
+            <div style={{ fontSize: 13, marginBottom: 8 }}>
+              <label>Choose ERP vendor: </label>
+              <select value={form.transporterCode} onChange={(e) => setForm({ ...form, transporterCode: e.target.value })}>
+                <option value="">Choose one</option>
+                {candidates.map((c) => <option key={c.vendorCode} value={c.vendorCode}>{c.vendorCode} · {c.vendorName}</option>)}
+              </select>
+            </div>
+          )}
           {matchNote && <div style={{ fontSize: 13, background: '#eef5ff', border: '1px solid #bcd6f5', borderRadius: 6, padding: 8, marginBottom: 8 }}>{matchNote}</div>}
           <form onSubmit={createLr} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
             <input placeholder="LR number" required value={form.lrNumber} onChange={(e) => setForm({ ...form, lrNumber: e.target.value })} />
             <input placeholder="LR date (optional)" value={form.lrDate} onChange={(e) => setForm({ ...form, lrDate: e.target.value })} />
             <input placeholder="Transport name" required value={form.transporterName} onChange={(e) => setForm({ ...form, transporterName: e.target.value })} />
             <input placeholder="LR amount (₹)" required inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
-            <select value={form.paymentType} onChange={(e) => setForm({ ...form, paymentType: e.target.value })}>
+            <select required value={form.paymentType} onChange={(e) => setForm({ ...form, paymentType: e.target.value })}>
+              <option value="">Choose Paid or To pay</option>
               <option value="PAID">Paid (supplier paid freight)</option>
               <option value="TO_PAY">To pay (we pay freight)</option>
             </select>

@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
       lrNumber,
       lrDate: body.lrDate || null,
       transporterName,
+      transporterCode: body.transporterCode ? String(body.transporterCode).trim() : null,
       amountPaise,
       paymentType: body.paymentType,
       boxes: Math.max(0, Math.floor(Number(body.boxes) || 0)),

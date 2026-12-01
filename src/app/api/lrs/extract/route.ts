@@ -32,9 +32,8 @@ export async function POST(req: NextRequest) {
     } else {
       try {
         const res = await dhanamFetch(erp, '/api/po/vendors');
-        if (!res.ok) throw new Error(`vendor master returned ${res.status}`);
-        const json = await res.json();
-        const list = (json.data ?? []) as Candidate[];
+        if (res.status !== 200) throw new Error(`vendor master returned ${res.status}`);
+        const list = (res.data?.data ?? []) as Candidate[];
         const want = normName(fields.transporterName);
         if (want) {
           // Exact name first. Dhanam sometimes adds a place suffix (e.g. "NAME-CBE"), so

@@ -161,11 +161,11 @@ export async function POST(req: NextRequest) {
         li.discount = reconcile.invoice.lineItems[i]?.discount ?? li.discount;
       });
     }
-    const reconcileNotes = reconcile.status === 'ok' ? null : {
+    const reconcileNotes = reconcile.status === 'ok' ? null : ({
       status: reconcile.status,
       corrections: reconcile.corrections,
       notes: reconcile.notes,
-    };
+    } as unknown as Prisma.InputJsonValue);
 
     const sharedFields = {
       vendorId: vendor?.id,

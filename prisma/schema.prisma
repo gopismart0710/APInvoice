@@ -230,6 +230,7 @@ model Invoice {
   sourceFileUrl     String?                              // scanned copy, for approval side-by-side view
   sourceFileName    String?                              // original filename as uploaded, so staff can cross-check the right file was picked
   pageCount         Int             @default(1)
+  reconcileNotes    Json?                                // log of automatic 6/8 corrections and totals check
 
   lineItems         LineItem[]
   pages             InvoicePage[]
@@ -270,6 +271,7 @@ model LineItem {
   total             String?
 
   matched           Boolean   @default(false)             // whether vendorItemCode resolved against ItemMaster
+  lineNo            Int?                                 // printed Sl. No. on the invoice, for export order
   matchStatus       String?                               // EXACT | SUGGESTED_HIGH | SUGGESTED_LOW | ALERT_DESCRIPTION_MISMATCH | CHOOSE | UNMATCHED | CONFIRMED
   matchReason       String?                               // plain-language reason shown to the reviewer
   matchOptions      Json?                                 // candidate items when the reviewer must choose

@@ -3,6 +3,24 @@
 
 export const PART_RULE_DESCRIPTION_PREFIX = 'DESCRIPTION_PREFIX';
 
+// Vendors (by GSTIN) whose invoices print the part number at the start of the description.
+// Automatic: no staff action. Only invoices from these exact GSTINs are affected.
+export const KNOWN_VENDOR_PART_RULES: Record<string, string> = {
+  '33AAEFJ6182A1ZR': PART_RULE_DESCRIPTION_PREFIX, // Jailaxmi Motor, Salem
+};
+
+/**
+ * The rule that applies to this vendor's invoices. An explicit per-vendor setting wins
+ * ('OFF' turns the known rule off); otherwise the built-in list by GSTIN decides. Any other
+ * vendor gets null, which leaves matching exactly as it was.
+ */
+export function effectivePartNoRule(vendor: { gstin: string; partNoRule?: string | null } | null | undefined): string | null {
+  if (!vendor) return null;
+  if (vendor.partNoRule === 'OFF') return null;
+  if (vendor.partNoRule) return vendor.partNoRule;
+  return KNOWN_VENDOR_PART_RULES[(vendor.gstin || '').trim().toUpperCase()] ?? null;
+}
+
 /** Looks like a part number: at least 6 characters, letters/digits only, and at least one digit. */
 export function isPartLike(token: string): boolean {
   return token.length >= 6 && /^[A-Za-z0-9]+$/.test(token) && /\d/.test(token);

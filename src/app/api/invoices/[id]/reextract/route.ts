@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
+import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
 import { computeAccessLevel, getUsagePeriodStart, isOverrideActive } from '@/lib/subscription';
 import { syncClientLifecycle } from '@/lib/subscription-server';
@@ -74,7 +75,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     const matched = await matchLineItems(
       invoice.clientId,
       merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
-      vendor?.partNoRule,
+      effectivePartNoRule(vendor),
     );
 
     // Keep the invoice number unless the new read gives a different, unused one.

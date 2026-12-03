@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImages, singleImagePage } from '@/lib/pdf';
+import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
 import { getSession } from '@/lib/auth';
 import { computeAccessLevel, getUsagePeriodStart, isOverrideActive } from '@/lib/subscription';
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
     const matchedLineItems = await matchLineItems(
       clientId,
       merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
-      vendor?.partNoRule,
+      effectivePartNoRule(vendor),
     );
 
     const invoiceNumber = merged.invoiceNumber || `UNREAD-INVOICE-NO-${Date.now()}`;

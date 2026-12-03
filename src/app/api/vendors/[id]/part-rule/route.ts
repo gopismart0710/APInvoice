@@ -15,7 +15,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const body = await req.json().catch(() => ({}));
   const rule = body.rule === null || body.rule === undefined ? null : String(body.rule);
-  if (rule !== null && rule !== PART_RULE_DESCRIPTION_PREFIX) {
+  if (rule !== null && rule !== PART_RULE_DESCRIPTION_PREFIX && rule !== 'OFF') {
     return NextResponse.json({ error: 'Unknown rule' }, { status: 400 });
   }
 

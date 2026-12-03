@@ -457,8 +457,9 @@ export default function Home() {
           </div>
         )}
         {(() => {
-          if (!user || user.role === 'SUPER_ADMIN' || user.clientStatus !== 'ACTIVE') return null;
-          const end = user.subscriptionOverride ? user.overrideEndsAt : user.currentPeriodEnd;
+          // No reminder during complimentary access; only paid periods get one.
+          if (!user || user.role === 'SUPER_ADMIN' || user.clientStatus !== 'ACTIVE' || user.subscriptionOverride) return null;
+          const end = user.currentPeriodEnd;
           if (!end) return null;
           const ended = new Date(end).getTime() <= Date.now();
           if (ended && !user.subscriptionOverride) {

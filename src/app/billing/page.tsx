@@ -210,7 +210,9 @@ export default function BillingPage() {
             )}
 
             {info.client.status === 'ACTIVE' && (() => {
-              const end = info.client.subscriptionOverride ? info.client.overrideEndsAt : info.client.currentPeriodEnd;
+              // No reminder during complimentary access; only paid periods get one.
+              if (info.client.subscriptionOverride) return null;
+              const end = info.client.currentPeriodEnd;
               if (!end) return null;
               if (info.access === 'GRACE') {
                 return (

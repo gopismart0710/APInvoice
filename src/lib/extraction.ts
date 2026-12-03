@@ -150,9 +150,46 @@ export const THINKING_LEVEL = THINKING_LEVELS.includes((process.env.GEMINI_THINK
   : '';
 const MAX_RETRIES = 5;
 
+// Optional second provider. Set EXTRACTION_PROVIDER=anthropic (and ANTHROPIC_API_KEY) to read
+// pages with Claude instead of Gemini. Unset = Gemini, exactly as before.
+export const PROVIDER = (process.env.EXTRACTION_PROVIDER || 'gemini').trim().toLowerCase();
+const ANTHROPIC_MODEL = (process.env.ANTHROPIC_MODEL || '').trim() || 'claude-haiku-5-5';
+// The model name to record in the usage log for invoice extraction.
+export const USED_MODEL = PROVIDER === 'anthropic' ? ANTHROPIC_MODEL : MODEL;
+
+async function callAnthropic(base64Data: string, mimeType: string, prompt: string): Promise<{ text: string; usage?: { input_tokens?: number; output_tokens?: number } }> {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': process.env.ANTHROPIC_API_KEY || '',
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify({
+      model: ANTHROPIC_MODEL,
+      max_tokens: 16000,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mimeType, data: base64Data } },
+          { type: 'text', text: prompt + ' Return ONLY the JSON object. No commentary and no markdown code fences.' },
+        ],
+      }],
+    }),
+  });
+  if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 500)}`);
+  const json = await res.json();
+  const text = (json.content ?? [])
+    .filter((b: { type: string }) => b.type === 'text')
+    .map((b: { text: string }) => b.text)
+    .join('');
+  return { text, usage: json.usage };
+}
+
 function isRetryable(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  return msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+  return msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')
+    || msg.includes('529') || msg.includes('overloaded');
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -254,7 +291,20 @@ export async function extractPage(
 
   let raw = '';
   let done = false;
-  if (THINKING_LEVEL) {
+  if (PROVIDER === 'anthropic') {
+    const r = await withRetry(() => callAnthropic(base64Data, mimeType, EXTRACTION_PROMPT(vendorHint)));
+    if (usage) {
+      const inTok = r.usage?.input_tokens ?? 0;
+      const outTok = r.usage?.output_tokens ?? 0;
+      usage.calls += 1;
+      usage.promptTokens += inTok;
+      usage.outputTokens += outTok;
+      usage.totalTokens += inTok + outTok;
+    }
+    raw = r.text;
+    done = true;
+  }
+  if (!done && THINKING_LEVEL) {
     try {
       const r = await withRetry(() => callGeminiRest(parts));
       raw = r.text;

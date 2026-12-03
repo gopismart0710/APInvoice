@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { MODEL, THINKING_LEVEL, UsageCollector } from '@/lib/extraction';
+import { USED_MODEL, PROVIDER, THINKING_LEVEL, UsageCollector } from '@/lib/extraction';
 
 /** Records one extraction attempt's token use. Never throws — logging must not break uploads. */
 export async function logExtractionUsage(args: {
@@ -17,8 +17,8 @@ export async function logExtractionUsage(args: {
         clientId: args.clientId,
         invoiceId: args.invoiceId ?? null,
         kind: args.kind,
-        model: MODEL,
-        thinkingLevel: THINKING_LEVEL || null,
+        model: USED_MODEL,
+        thinkingLevel: PROVIDER === 'anthropic' ? null : (THINKING_LEVEL || null),
         pages: args.pages,
         geminiCalls: args.usage.calls,
         promptTokens: args.usage.promptTokens,

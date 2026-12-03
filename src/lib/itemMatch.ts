@@ -1,5 +1,6 @@
 import { suggestItem } from './item-suggest';
 import { prisma } from './prisma';
+import { PART_RULE_DESCRIPTION_PREFIX, descriptionPartCandidates } from './partNo';
 
 /**
  * Exact-match only (Q6 — no fuzzy matching). Matches a vendor's printed item code/part no.
@@ -24,6 +25,7 @@ export async function matchItemCode(
 export async function matchLineItems(
   clientId: string,
   lineItems: { vendorItemCode: string; description?: string }[],
+  partNoRule?: string | null,
 ) {
   return Promise.all(
     lineItems.map(async (li) => {
@@ -40,6 +42,25 @@ export async function matchLineItems(
           matchReason: null as string | null,
           matchOptions: null as unknown,
         };
+      }
+      // Vendor rule: take the part number from the start of the description. Only a code that
+      // is already in the item master counts, so this never creates new item master entries.
+      if (partNoRule === PART_RULE_DESCRIPTION_PREFIX) {
+        for (const cand of descriptionPartCandidates(li.description || '')) {
+          const hit = await prisma.itemMaster.findUnique({
+            where: { clientId_matchAttribute: { clientId, matchAttribute: cand } },
+          });
+          if (hit) {
+            return {
+              matched: true,
+              internalCode: hit.internalCode,
+              internalDesc: hit.internalDesc,
+              matchStatus: 'RULE_MATCH',
+              matchReason: `Part no. read from description: ${cand}`,
+              matchOptions: null as unknown,
+            };
+          }
+        }
       }
       // Partial code: ERP codes that start with the printed code (see item-suggest.ts).
       const candidates = code.length >= 6

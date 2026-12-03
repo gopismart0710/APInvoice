@@ -110,6 +110,7 @@ export async function POST(req: NextRequest) {
     const matchedLineItems = await matchLineItems(
       clientId,
       merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
+      vendor?.partNoRule,
     );
 
     const invoiceNumber = merged.invoiceNumber || `UNREAD-INVOICE-NO-${Date.now()}`;

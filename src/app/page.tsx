@@ -52,7 +52,7 @@ interface Invoice {
   sourceFileName: string | null;
   createdAt: string;
   vendorId?: string | null;
-  vendor: { name: string; vendorType?: string; vendorCode?: string | null } | null;
+  vendor: { name: string; vendorType?: string; vendorCode?: string | null; partNoRule?: string | null } | null;
   lineItems: LineItem[];
 }
 
@@ -341,6 +341,20 @@ export default function Home() {
       setSelected(data.invoice);
     } finally {
       setPoBusy(null);
+    }
+  };
+  const [partRuleBusy, setPartRuleBusy] = useState(false);
+  const setPartRule = async (vendorId: string, rule: string | null) => {
+    setPartRuleBusy(true);
+    try {
+      const res = await fetch(`/api/vendors/${vendorId}/part-rule`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rule }),
+      });
+      const data = await res.json();
+      if (!res.ok) { window.alert(data.error ?? 'Could not save the vendor setting'); return; }
+      setSelected((prev) => prev && prev.vendor ? { ...prev, vendor: { ...prev.vendor, partNoRule: data.vendor.partNoRule } } : prev);
+    } finally {
+      setPartRuleBusy(false);
     }
   };
   const markLocal = async (vendorId: string) => {
@@ -773,9 +787,20 @@ export default function Home() {
                       <button className="btn btn-sm btn-outline" onClick={() => syncPos(selected.vendorId ?? undefined)}>Sync POs</button>
                     </>
                   ) : (
-                    <button className="btn btn-sm btn-outline" disabled={markBusy || !selected.vendorId} onClick={() => markLocal(selected.vendorId!)}>
-                      {markBusy ? 'Sending...' : 'Mark as local vendor (no part numbers, match to PO)'}
-                    </button>
+                    <>
+                      <button className="btn btn-sm btn-outline" disabled={markBusy || !selected.vendorId} onClick={() => markLocal(selected.vendorId!)}>
+                        {markBusy ? 'Sending...' : 'Mark as local vendor (no part numbers, match to PO)'}
+                      </button>{' '}
+                      <label style={{ fontSize: 13, marginLeft: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={selected.vendor.partNoRule === 'DESCRIPTION_PREFIX'}
+                          disabled={partRuleBusy || !selected.vendorId}
+                          onChange={(e) => setPartRule(selected.vendorId!, e.target.checked ? 'DESCRIPTION_PREFIX' : null)}
+                        />{' '}
+                        Read part no. from start of description
+                      </label>
+                    </>
                   )}
                 </div>
               )}

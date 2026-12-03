@@ -144,6 +144,7 @@ model Vendor {
   name              String
   vendorCode        String?                           // internal code, if assigned
   uniqueAttribute   String?                           // Q6/Q2: the field this vendor uses as a unique serial/part identifier
+  partNoRule        String?                           // DESCRIPTION_PREFIX = read the part no. from the start of the description (see lib/partNo.ts); null = off
   layoutTemplate    Json?                             // learned extraction hints for repeat invoices from this vendor (Q4)
   createdAt         DateTime      @default(now())
 

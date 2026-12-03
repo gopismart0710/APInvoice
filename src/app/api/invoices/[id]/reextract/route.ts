@@ -74,6 +74,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     const matched = await matchLineItems(
       invoice.clientId,
       merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
+      vendor?.partNoRule,
     );
 
     // Keep the invoice number unless the new read gives a different, unused one.

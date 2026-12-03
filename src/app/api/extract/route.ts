@@ -7,7 +7,7 @@ import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImages, singleImagePage } from '@/lib/pdf';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
 import { getSession } from '@/lib/auth';
-import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
+import { computeAccessLevel, getUsagePeriodStart, isOverrideActive } from '@/lib/subscription';
 import { syncClientLifecycle } from '@/lib/subscription-server';
 
 /**
@@ -58,12 +58,14 @@ export async function POST(req: NextRequest) {
     if (access !== 'FULL') {
       const message =
         access === 'GRACE'
-          ? "Your free trial has ended. You're in a 15-day read-only grace period — you can still view and export existing invoices, but visit /billing to subscribe before uploading new ones."
+          ? client.status === 'ACTIVE'
+            ? 'Your subscription period has ended. You can still view and export existing invoices — visit /billing to renew before uploading new ones.'
+            : "Your free trial has ended. You're in a 15-day read-only grace period — you can still view and export existing invoices, but visit /billing to subscribe before uploading new ones."
           : 'Your subscription is not active. Visit /billing to activate or renew.';
       return NextResponse.json({ error: message }, { status: 402 });
     }
     const periodStart = getUsagePeriodStart(client);
-    if (!client.subscriptionOverride && client.invoiceLimit != null && periodStart) {
+    if (!isOverrideActive(client) && client.invoiceLimit != null && periodStart) {
       const allowed = client.invoiceLimit + (client.topUpInvoices ?? 0);
       const usedThisPeriod = await prisma.invoice.count({ where: { clientId, createdAt: { gte: periodStart } } });
       if (usedThisPeriod >= allowed) {

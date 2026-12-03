@@ -12,9 +12,34 @@ interface LifecycleInput {
   status: ClientStatusValue | string;
   trialEndsAt: Date | string | null;
   graceEndsAt: Date | string | null;
-  // SUPER_ADMIN bypass: when true the client always has FULL access, whatever the status.
+  // SUPER_ADMIN bypass: when true the client has FULL access, whatever the status,
+  // until overrideEndsAt (if set).
   subscriptionOverride?: boolean | null;
+  overrideEndsAt?: Date | string | null;
+  // End of the current paid / complimentary period. An ACTIVE client past this date is
+  // read-only (GRACE) until they pay. Missing (e.g. the login cookie) = no check.
+  currentPeriodEnd?: Date | string | null;
 }
+
+/** Complimentary access is on, and its end date (if any) hasn't passed. */
+export function isOverrideActive(
+  client: { subscriptionOverride?: boolean | null; overrideEndsAt?: Date | string | null },
+  now: Date = new Date(),
+): boolean {
+  if (!client.subscriptionOverride) return false;
+  const end = toDate(client.overrideEndsAt ?? null);
+  return !end || now < end;
+}
+
+/** Days until a date (0 once it has passed). */
+export function daysUntil(v: Date | string | null | undefined, now: Date = new Date()): number {
+  const d = toDate(v ?? null);
+  if (!d) return 0;
+  return Math.max(0, Math.ceil((d.getTime() - now.getTime()) / DAY_MS));
+}
+
+/** Show the payment reminder this many days before the period ends. */
+export const REMINDER_DAYS = 15;
 
 function toDate(v: Date | string | null): Date | null {
   if (!v) return null;
@@ -28,8 +53,12 @@ function toDate(v: Date | string | null): Date | null {
  * LOCKED = everything bounces to /billing.
  */
 export function computeAccessLevel(client: LifecycleInput, now: Date = new Date()): AccessLevel {
-  if (client.subscriptionOverride) return 'FULL';
-  if (client.status === 'ACTIVE') return 'FULL';
+  if (isOverrideActive(client, now)) return 'FULL';
+  if (client.status === 'ACTIVE') {
+    const end = toDate(client.currentPeriodEnd ?? null);
+    // Period over and not yet renewed: read-only until they pay.
+    return !end || now < end ? 'FULL' : 'GRACE';
+  }
 
   if (client.status === 'TRIAL') {
     const trialEndsAt = toDate(client.trialEndsAt);
@@ -54,7 +83,9 @@ export function getUsagePeriodStart(client: {
   status: ClientStatusValue | string;
   createdAt: Date | string;
   currentPeriodEnd: Date | string | null;
+  currentPeriodStart?: Date | string | null;
 }): Date | null {
+  if (client.status === 'ACTIVE' && client.currentPeriodStart) return toDate(client.currentPeriodStart);
   if (client.status === 'ACTIVE' && client.currentPeriodEnd) {
     return new Date(toDate(client.currentPeriodEnd)!.getTime() - 30 * DAY_MS);
   }

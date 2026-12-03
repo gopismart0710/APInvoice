@@ -74,9 +74,18 @@ interface SessionUser {
   subscriptionOverride?: boolean;
   planTier?: string | null;
   currentPeriodEnd?: string | null;
+  currentPeriodStart?: string | null;
+  overrideEndsAt?: string | null;
   invoiceLimit?: number | null;
   clientGstin?: string | null;
 }
+
+function fmtDate(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+}
+
+// Payment reminder shows this many days before the period ends.
+const REMINDER_DAYS = 15;
 
 function daysLeft(iso: string | null | undefined): number {
   if (!iso) return 0;
@@ -439,14 +448,39 @@ export default function Home() {
             <span>
               Plan: <strong>{user.planTier ? planLabel(user.planTier) : '—'}</strong>
               {user.subscriptionOverride
-                ? ' · Complimentary access'
+                ? ` · Complimentary access${user.overrideEndsAt ? ` · ${fmtDate(user.currentPeriodStart)} to ${fmtDate(user.overrideEndsAt)}` : ''}`
                 : user.currentPeriodEnd
-                  ? ` · Expires ${new Date(user.currentPeriodEnd).toLocaleDateString('en-IN')} (${daysLeft(user.currentPeriodEnd)} day${daysLeft(user.currentPeriodEnd) === 1 ? '' : 's'} left)`
+                  ? ` · ${user.currentPeriodStart ? `${fmtDate(user.currentPeriodStart)} to ` : 'Expires '}${fmtDate(user.currentPeriodEnd)} (${daysLeft(user.currentPeriodEnd)} day${daysLeft(user.currentPeriodEnd) === 1 ? '' : 's'} left)`
                   : ''}
             </span>
             <a href="/billing" style={{ fontWeight: 600 }}>Plan &amp; renewal &rarr;</a>
           </div>
         )}
+        {(() => {
+          if (!user || user.role === 'SUPER_ADMIN' || user.clientStatus !== 'ACTIVE') return null;
+          const end = user.subscriptionOverride ? user.overrideEndsAt : user.currentPeriodEnd;
+          if (!end) return null;
+          const ended = new Date(end).getTime() <= Date.now();
+          if (ended && !user.subscriptionOverride) {
+            return (
+              <div style={{ background: '#fdeaea', border: '1px solid #f0bcbc', borderRadius: 8, padding: '10px 14px', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span>Your plan ended on <strong>{fmtDate(end)}</strong>. The account is <strong>read-only</strong> (view and export only) until you renew.</span>
+                <a href="/billing" style={{ fontWeight: 600 }}>Renew now &rarr;</a>
+              </div>
+            );
+          }
+          const left = daysLeft(end);
+          if (left > REMINDER_DAYS) return null;
+          return (
+            <div style={{ background: '#fff6e5', border: '1px solid #f1d59b', borderRadius: 8, padding: '10px 14px', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span>
+                {user.subscriptionOverride ? 'Complimentary access ends' : 'Your plan ends'} on <strong>{fmtDate(end)}</strong> ({left} day{left === 1 ? '' : 's'} left).
+                Please subscribe to continue uploading after that date.
+              </span>
+              <a href="/billing" style={{ fontWeight: 600 }}>Plan &amp; payment &rarr;</a>
+            </div>
+          );
+        })()}
         {user?.clientStatus === 'TRIAL' && (
           <div style={{ background: '#eef5ff', border: '1px solid #bcd6f5', borderRadius: 8, padding: '10px 14px', fontSize: 13, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span>Free trial — {daysLeft(user.trialEndsAt)} day{daysLeft(user.trialEndsAt) === 1 ? '' : 's'} left, full access.</span>

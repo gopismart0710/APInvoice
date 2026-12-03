@@ -27,6 +27,8 @@ interface BillingInfo {
     invoiceLimit: number | null;
     topUpInvoices?: number;
     currentPeriodEnd: string | null;
+    currentPeriodStart?: string | null;
+    overrideEndsAt?: string | null;
     trialEndsAt: string | null;
     graceEndsAt: string | null;
     subscriptionOverride?: boolean;
@@ -41,7 +43,14 @@ interface BillingInfo {
   payments: { id: string; amount: number; status: string; method?: string; createdAt: string; periodEnd: string | null }[];
 }
 
-function daysLeft(iso: string | null): number {
+function fmtDate(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+}
+
+// Payment reminder shows this many days before the period ends.
+const REMINDER_DAYS = 15;
+
+function daysLeft(iso: string | null | undefined): number {
   if (!iso) return 0;
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
 }
@@ -184,16 +193,46 @@ export default function BillingPage() {
             <Row label="Status" value={info.client.status.replace('_', ' ')} />
             <Row label="Invoices used this period" value={info.client.invoiceLimit ? `${info.invoicesThisPeriod} / ${info.client.invoiceLimit + (info.client.topUpInvoices ?? 0)}${info.client.topUpInvoices ? ` (incl. ${info.client.topUpInvoices} top-up)` : ''}` : `${info.invoicesThisPeriod} (unlimited)`} />
             {info.client.status === 'ACTIVE' && (
-              <Row label="Renews / expires" value={info.client.currentPeriodEnd ? new Date(info.client.currentPeriodEnd).toLocaleDateString() : '—'} />
+              <>
+                <Row label="Subscription start" value={fmtDate(info.client.currentPeriodStart)} />
+                <Row label="Subscription end" value={fmtDate(info.client.subscriptionOverride && info.client.overrideEndsAt ? info.client.overrideEndsAt : info.client.currentPeriodEnd)} />
+                <Row label="Price" value={`₹${info.planPrices[normalizeTier(info.client.planTier)].toLocaleString('en-IN')} / month (incl. 18% GST)`} />
+              </>
             )}
 
             {info.client.subscriptionOverride && (
               <div style={{ marginTop: 10, padding: 14, background: '#eaf7ee', borderRadius: 8, border: '1px solid #b7e1c1' }}>
                 <p style={{ margin: 0, fontSize: 13 }}>
-                  Your account has <strong>complimentary full access</strong> set by Trustline. No payment is needed.
+                  Your account has <strong>complimentary full access</strong> set by Trustline
+                  {info.client.overrideEndsAt ? <> until <strong>{fmtDate(info.client.overrideEndsAt)}</strong>. No payment is needed until then.</> : '. No payment is needed.'}
                 </p>
               </div>
             )}
+
+            {info.client.status === 'ACTIVE' && (() => {
+              const end = info.client.subscriptionOverride ? info.client.overrideEndsAt : info.client.currentPeriodEnd;
+              if (!end) return null;
+              if (info.access === 'GRACE') {
+                return (
+                  <div style={{ marginTop: 10, padding: 14, background: '#fdeaea', borderRadius: 8, border: '1px solid #f0bcbc' }}>
+                    <p style={{ margin: 0, fontSize: 13 }}>
+                      Your plan ended on <strong>{fmtDate(end)}</strong>. The account is <strong>read-only</strong> — you can view and export
+                      existing invoices, but new uploads are paused until you renew below.
+                    </p>
+                  </div>
+                );
+              }
+              const left = daysLeft(end);
+              if (left > REMINDER_DAYS) return null;
+              return (
+                <div style={{ marginTop: 10, padding: 14, background: '#fff6e5', borderRadius: 8, border: '1px solid #f1d59b' }}>
+                  <p style={{ margin: 0, fontSize: 13 }}>
+                    {info.client.subscriptionOverride ? 'Complimentary access ends' : 'Your plan ends'} on <strong>{fmtDate(end)}</strong>{' '}
+                    ({left} day{left === 1 ? '' : 's'} left). After that the account becomes read-only until payment is made.
+                  </p>
+                </div>
+              );
+            })()}
 
             {!info.client.subscriptionOverride && info.client.status === 'TRIAL' && (
               <div style={{ marginTop: 10, padding: 14, background: '#eef5ff', borderRadius: 8, border: '1px solid #bcd6f5' }}>

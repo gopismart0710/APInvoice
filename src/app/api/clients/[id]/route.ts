@@ -28,7 +28,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   // Subscription overrides — SUPER_ADMIN only, for manual account management (e.g. a
   // client who paid outside Razorpay, a comped account, or a support override).
-  if (body.planTier && ['PACK_200', 'PACK_500', 'PACK_1000', 'STANDARD', 'PREMIUM'].includes(body.planTier)) {
+  if (body.planTier && ['PACK_200', 'PACK_500', 'PACK_1000', 'PACK_2000', 'STANDARD', 'PREMIUM'].includes(body.planTier)) {
     const tier = normalizeTier(body.planTier);
     data.planTier = tier;
     // Changing the pack also sets its invoice allowance, unless the admin set one explicitly.

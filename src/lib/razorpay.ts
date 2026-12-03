@@ -11,6 +11,7 @@ export const PLAN_PRICES: Record<PackTier, number> = {
   PACK_200: 799,
   PACK_500: 1299,
   PACK_1000: 1499,
+  PACK_2000: 9990,
 };
 
 // GST on SaaS subscriptions in India — added on top of the price above, and charged as
@@ -21,6 +22,7 @@ export const PLAN_PRICES_WITH_GST: Record<PackTier, number> = {
   PACK_200: Math.round(PLAN_PRICES.PACK_200 * (1 + GST_RATE)),
   PACK_500: Math.round(PLAN_PRICES.PACK_500 * (1 + GST_RATE)),
   PACK_1000: Math.round(PLAN_PRICES.PACK_1000 * (1 + GST_RATE)),
+  PACK_2000: Math.round(PLAN_PRICES.PACK_2000 * (1 + GST_RATE)),
 };
 
 // Annual plan: the customer pays for 10 months and gets 12 months (365 days).

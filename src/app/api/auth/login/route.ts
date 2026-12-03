@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { verifyPassword, createSessionCookie, SESSION_COOKIE } from '@/lib/auth';
+import { isOverrideActive } from '@/lib/subscription';
 
 export async function POST(req: NextRequest) {
   const { email, password } = await req.json();
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
     clientStatus: user.client?.status,
     trialEndsAt: user.client?.trialEndsAt?.toISOString() ?? null,
     graceEndsAt: user.client?.graceEndsAt?.toISOString() ?? null,
-    subscriptionOverride: user.client?.subscriptionOverride ?? false,
+    subscriptionOverride: user.client ? isOverrideActive(user.client) : false,
   });
 
   const res = NextResponse.json({

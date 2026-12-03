@@ -1,11 +1,13 @@
 import type { NextResponse } from 'next/server';
 import { createSessionCookie, SESSION_COOKIE, type SessionPayload } from '@/lib/auth';
+import { isOverrideActive } from '@/lib/subscription';
 
 interface LiveClient {
   status: string;
   trialEndsAt: Date | null;
   graceEndsAt: Date | null;
   subscriptionOverride?: boolean | null;
+  overrideEndsAt?: Date | null;
 }
 
 /**
@@ -20,7 +22,7 @@ export async function refreshSessionIfStale(res: NextResponse, session: SessionP
     clientStatus: client.status as SessionPayload['clientStatus'],
     trialEndsAt: client.trialEndsAt?.toISOString() ?? null,
     graceEndsAt: client.graceEndsAt?.toISOString() ?? null,
-    subscriptionOverride: client.subscriptionOverride ?? false,
+    subscriptionOverride: isOverrideActive(client),
   };
   const same =
     session.clientStatus === fresh.clientStatus &&

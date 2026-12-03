@@ -4,7 +4,7 @@ import { getSession } from '@/lib/auth';
 import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
-import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
+import { computeAccessLevel, getUsagePeriodStart, isOverrideActive } from '@/lib/subscription';
 import { syncClientLifecycle } from '@/lib/subscription-server';
 
 /**
@@ -38,7 +38,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ error: 'Your subscription is not active. Visit /billing to activate or renew.' }, { status: 402 });
     }
     const periodStart = getUsagePeriodStart(client);
-    if (!client.subscriptionOverride && client.invoiceLimit != null && periodStart) {
+    if (!isOverrideActive(client) && client.invoiceLimit != null && periodStart) {
       const used = await prisma.invoice.count({ where: { clientId: client.id, createdAt: { gte: periodStart } } });
       const allowed = client.invoiceLimit + (client.topUpInvoices ?? 0);
       if (used > allowed) {

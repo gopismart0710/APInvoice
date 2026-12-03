@@ -643,6 +643,7 @@ export default function AdminPage() {
                             <option value="PACK_200">200 invoices / month</option>
                             <option value="PACK_500">500 invoices / month</option>
                             <option value="PACK_1000">1,000 invoices / month</option>
+                            <option value="PACK_2000">2,000 invoices / month</option>
                           </select>
                         </LabeledRow>
                         <LabeledRow label="Status">
@@ -711,6 +712,7 @@ export default function AdminPage() {
                               <option value="PACK_200">200 pack (₹799 + GST)</option>
                               <option value="PACK_500">500 pack (₹1,299 + GST)</option>
                               <option value="PACK_1000">1,000 pack (₹1,499 + GST)</option>
+                              <option value="PACK_2000">2,000 pack (₹9,990 + GST)</option>
                             </select>
                             <input
                               type="number"

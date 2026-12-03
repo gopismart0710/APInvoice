@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { syncClientLifecycle } from '@/lib/subscription-server';
 import { refreshSessionIfStale } from '@/lib/session-refresh';
+import { isOverrideActive } from '@/lib/subscription';
 
 // This endpoint answers "who is logged in right now" from the request's cookie — it
 // must NEVER be cached by the browser. Without this header, a browser can (and, per a
@@ -24,6 +25,8 @@ export async function GET() {
   let subscriptionOverride = session.subscriptionOverride ?? false;
   let planTier: string | null = null;
   let currentPeriodEnd: string | null = null;
+  let currentPeriodStart: string | null = null;
+  let overrideEndsAt: string | null = null;
   let invoiceLimit: number | null = null;
   let clientGstin: string | null = null;
   let liveClient: Awaited<ReturnType<typeof prisma.client.findUnique>> = null;
@@ -33,9 +36,11 @@ export async function GET() {
     liveClient = client;
     planTier = client?.planTier ?? null;
     currentPeriodEnd = client?.currentPeriodEnd?.toISOString() ?? null;
+    currentPeriodStart = client?.currentPeriodStart?.toISOString() ?? null;
+    overrideEndsAt = client?.overrideEndsAt?.toISOString() ?? null;
     invoiceLimit = client?.invoiceLimit ?? null;
     clientGstin = client?.gstin ?? null;
-    subscriptionOverride = client?.subscriptionOverride ?? false;
+    subscriptionOverride = client ? isOverrideActive(client) : false;
     clientName = client?.name ?? null;
     clientStatus = (client?.status as typeof clientStatus) ?? clientStatus;
     trialEndsAt = client?.trialEndsAt?.toISOString() ?? null;
@@ -53,6 +58,8 @@ export async function GET() {
         subscriptionOverride,
         planTier,
         currentPeriodEnd,
+        currentPeriodStart,
+        overrideEndsAt,
         invoiceLimit,
         clientGstin,
         // What the login cookie itself says (the live values are the fields above) — if

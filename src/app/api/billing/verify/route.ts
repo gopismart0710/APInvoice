@@ -83,6 +83,10 @@ export async function POST(req: NextRequest) {
     data: {
       status: 'ACTIVE',
       currentPeriodEnd: periodEnd,
+      currentPeriodStart: periodStart,
+      // A paid period replaces any complimentary access.
+      subscriptionOverride: false,
+      overrideEndsAt: null,
       planTier: tier,
       invoiceLimit,
       topUpInvoices: 0,

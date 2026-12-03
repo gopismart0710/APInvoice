@@ -28,6 +28,8 @@ model Client {
   billingEmail      String?
   billingPhone      String?
   currentPeriodEnd  DateTime?                          // null until first payment; null-and-ACTIVE never happens
+  currentPeriodStart DateTime?                         // start of the current paid / complimentary period (shown on /billing)
+  overrideEndsAt    DateTime?                          // complimentary access (subscriptionOverride) ends at this moment; null = no end
   trialEndsAt       DateTime?                          // 7 days from signup; null once a paid period has started
   graceEndsAt       DateTime?                          // set once the trial lapses: trialEndsAt + 15 days, read-only access until then
   extraScanners     Int           @default(0)          // Trustline-granted scanner logins beyond one per user (discretionary, no billing in this tool)
@@ -50,6 +52,7 @@ enum PlanTier {
   PACK_200
   PACK_500
   PACK_1000
+  PACK_2000
 }
 
 enum ClientStatus {

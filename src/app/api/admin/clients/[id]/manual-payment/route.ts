@@ -80,6 +80,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       invoiceLimit: PLAN_INVOICE_LIMIT[plan],
       topUpInvoices: 0,
       currentPeriodEnd: periodEnd,
+      currentPeriodStart: periodStart,
+      // A paid period replaces any complimentary access.
+      subscriptionOverride: false,
+      overrideEndsAt: null,
       trialEndsAt: null,
       graceEndsAt: null,
     },

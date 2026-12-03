@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { isOverrideActive } from '@/lib/subscription';
 import {
   getRazorpay,
   PLAN_PRICES_WITH_GST,
@@ -9,6 +10,7 @@ import {
   TOPUP_PRICE_WITH_GST,
   TOPUP_MAX_UNITS,
   normalizeTier,
+  PACK_TIERS,
 } from '@/lib/razorpay';
 
 /**
@@ -38,12 +40,15 @@ export async function POST(req: NextRequest) {
 
   // Top-up: extra invoices for the CURRENT period. Only for an active, paying client.
   const isTopUp = body.kind === 'TOPUP';
-  if (isTopUp && (client.status !== 'ACTIVE' || client.subscriptionOverride)) {
+  if (isTopUp && (client.status !== 'ACTIVE' || isOverrideActive(client))) {
     return NextResponse.json({ error: 'Top-ups are available once your subscription is active.' }, { status: 409 });
   }
   const units = Math.min(Math.max(Math.floor(Number(body.units) || 1), 1), TOPUP_MAX_UNITS);
 
   const planTier = normalizeTier(body.planTier ?? client.planTier);
+  if (!isTopUp && !PACK_TIERS.includes(planTier)) {
+    return NextResponse.json({ error: 'That plan is not available. Please choose the 2,000-invoice pack.' }, { status: 400 });
+  }
   const annual = !isTopUp && body.billing === 'ANNUAL';
 
   // GST-inclusive — this is the actual amount charged via Razorpay, same figure shown

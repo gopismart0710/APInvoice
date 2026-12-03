@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { PLAN_PRICES_WITH_GST, PLAN_INVOICE_LIMIT, PACK_TIERS, normalizeTier, TOPUP_SIZE, TOPUP_PRICE_WITH_GST, TOPUP_MAX_UNITS } from '@/lib/razorpay';
-import { computeAccessLevel, getUsagePeriodStart } from '@/lib/subscription';
+import { computeAccessLevel, getUsagePeriodStart, isOverrideActive } from '@/lib/subscription';
 import { syncClientLifecycle } from '@/lib/subscription-server';
 import { refreshSessionIfStale } from '@/lib/session-refresh';
 
@@ -37,9 +37,11 @@ export async function GET() {
         invoiceLimit: client.invoiceLimit,
         topUpInvoices: client.topUpInvoices ?? 0,
         currentPeriodEnd: client.currentPeriodEnd,
+        currentPeriodStart: client.currentPeriodStart,
+        overrideEndsAt: client.overrideEndsAt,
         trialEndsAt: client.trialEndsAt,
         graceEndsAt: client.graceEndsAt,
-        subscriptionOverride: client.subscriptionOverride,
+        subscriptionOverride: isOverrideActive(client),
       },
       access: computeAccessLevel(client),
       price: PLAN_PRICES_WITH_GST[normalizeTier(client.planTier)],

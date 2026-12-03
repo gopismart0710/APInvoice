@@ -111,7 +111,7 @@ export default function BillingPage() {
         key: data.keyId,
         amount: data.amount,
         currency: data.currency,
-        name: 'TInvoice',
+        name: 'APInvoice',
         description: topUp ? 'Invoice top-up' : billing === 'ANNUAL' ? 'Annual subscription' : 'Subscription payment',
         order_id: data.orderId,
         prefill: { name: data.companyName, email: data.email, contact: data.phone },

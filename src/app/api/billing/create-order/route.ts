@@ -65,9 +65,13 @@ export async function POST(req: NextRequest) {
     const order = await razorpay.orders.create({
       amount: amountPaise,
       currency: 'INR',
-      receipt: `renew_${client.id}_${Date.now()}`,
+      // Razorpay allows at most 40 characters here. 'ap_' marks APInvoice orders in the
+      // Razorpay dashboard, which is shared with Kanaku, TInvoice and TRecon.
+      receipt: `ap_${client.id.slice(-12)}_${Date.now()}`,
+      // Capture automatically, whatever the Razorpay account's capture setting is.
+      payment_capture: true,
       // billing is read back by /api/billing/verify to set the period length.
-      notes: { clientId: client.id, planTier, kind: isTopUp ? 'topup' : 'renew', billing: annual ? 'annual' : 'monthly' },
+      notes: { app: 'APInvoice', clientId: client.id, planTier, kind: isTopUp ? 'topup' : 'renew', billing: annual ? 'annual' : 'monthly' },
     });
 
     await prisma.payment.create({

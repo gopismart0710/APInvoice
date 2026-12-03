@@ -38,6 +38,19 @@ export function daysUntil(v: Date | string | null | undefined, now: Date = new D
   return Math.max(0, Math.ceil((d.getTime() - now.getTime()) / DAY_MS));
 }
 
+/**
+ * Where a newly paid period starts. Paying early (while the current paid or complimentary
+ * period is still running) starts the new period when the current one ends, so no days
+ * are lost; otherwise it starts now.
+ */
+export function nextPeriodStart(
+  client: { status: string; currentPeriodEnd?: Date | string | null },
+  now: Date = new Date(),
+): Date {
+  const end = toDate(client.currentPeriodEnd ?? null);
+  return client.status === 'ACTIVE' && end && end > now ? end : now;
+}
+
 /** Show the payment reminder this many days before the period ends. */
 export const REMINDER_DAYS = 15;
 
@@ -85,7 +98,12 @@ export function getUsagePeriodStart(client: {
   currentPeriodEnd: Date | string | null;
   currentPeriodStart?: Date | string | null;
 }): Date | null {
-  if (client.status === 'ACTIVE' && client.currentPeriodStart) return toDate(client.currentPeriodStart);
+  if (client.status === 'ACTIVE' && client.currentPeriodStart) {
+    const start = toDate(client.currentPeriodStart)!;
+    // Renewed early: the new period hasn't begun yet, so keep counting the one running now.
+    if (start.getTime() > Date.now()) return new Date(start.getTime() - 30 * DAY_MS);
+    return start;
+  }
   if (client.status === 'ACTIVE' && client.currentPeriodEnd) {
     return new Date(toDate(client.currentPeriodEnd)!.getTime() - 30 * DAY_MS);
   }

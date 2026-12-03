@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextPeriodStart } from '@/lib/subscription';
 import { getSession, createSessionCookie, SESSION_COOKIE } from '@/lib/auth';
 import {
   getRazorpay,
@@ -51,6 +52,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, topUp: payment.topUpInvoices });
   }
 
+  // Already applied (e.g. the page called verify twice) — don't extend the period again.
+  if (payment.status === 'PAID') {
+    return NextResponse.json({ ok: true, alreadyApplied: true });
+  }
+
   // Read back whether this order was an annual purchase (set in create-order's notes).
   let annual = false;
   try {
@@ -64,7 +70,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const periodStart = new Date();
+  const current = await prisma.client.findUnique({ where: { id: session.clientId } });
+  const periodStart = current ? nextPeriodStart(current) : new Date();
   const periodEnd = annual
     ? new Date(periodStart.getTime() + ANNUAL_PERIOD_DAYS * DAY_MS)
     : new Date(periodStart.getTime() + THIRTY_DAYS_MS);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { nextPeriodStart } from '@/lib/subscription';
 import { getSession } from '@/lib/auth';
 import { PLAN_INVOICE_LIMIT, TOPUP_SIZE, normalizeTier } from '@/lib/razorpay';
 
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ client: upd, payment: topPayment });
   }
 
-  const periodStart = new Date();
+  const periodStart = nextPeriodStart(client);
   const periodEnd = new Date(periodStart.getTime() + days * DAY_MS);
 
   const payment = await prisma.payment.create({

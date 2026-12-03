@@ -160,7 +160,7 @@ export default function BillingPage() {
             cursor: 'pointer',
           }}
         >
-          {b === 'MONTHLY' ? 'Monthly' : 'Annual (2 months free)'}
+          {b === 'MONTHLY' ? 'Monthly' : 'Annual — pay for only 10 months'}
         </button>
       ))}
     </div>
@@ -269,6 +269,11 @@ export default function BillingPage() {
               <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
                 <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Choose a plan to subscribe</p>
                 {billingToggle}
+                {billing === 'ANNUAL' && (
+                  <p style={{ margin: '0 0 10px', fontSize: 12, color: '#1a7f37' }}>
+                    Pay for 10 months, get 12 months — you save ₹{(info.planPrices[selectedTier] * 2).toLocaleString('en-IN')} (incl. GST).
+                  </p>
+                )}
                 <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
                   {info.packTiers.map((tier) => (
                     <button
@@ -302,10 +307,15 @@ export default function BillingPage() {
               </div>
             )}
 
-            {!info.client.subscriptionOverride && info.client.status === 'ACTIVE' && (
+            {info.client.status === 'ACTIVE' && (
               <div style={{ marginTop: 10, padding: 14, background: '#fff', borderRadius: 8, border: '1px solid #ddd' }}>
-                <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>Renew or change plan</p>
+                <p style={{ margin: '0 0 10px', fontSize: 13, fontWeight: 600 }}>{info.client.subscriptionOverride ? 'Subscribe' : 'Renew or change plan'}</p>
                 {billingToggle}
+                {billing === 'ANNUAL' && (
+                  <p style={{ margin: '0 0 10px', fontSize: 12, color: '#1a7f37' }}>
+                    Pay for 10 months, get 12 months — you save ₹{(info.planPrices[selectedTier] * 2).toLocaleString('en-IN')} (incl. GST).
+                  </p>
+                )}
                 <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
                   {info.packTiers.map((tier) => {
                     const sel = selectedTier === tier;
@@ -329,14 +339,16 @@ export default function BillingPage() {
                 >
                   {loading
                     ? 'Processing…'
-                    : selectedTier === currentTier
-                      ? `Renew early — pay ₹${priceFor(selectedTier)}`
+                    : info.client.subscriptionOverride
+                      ? `Pay ₹${priceFor(selectedTier).toLocaleString('en-IN')} & subscribe`
+                      : selectedTier === currentTier
+                      ? `Renew — pay ₹${priceFor(selectedTier).toLocaleString('en-IN')}`
                       : `Switch to ${info.planLimits[selectedTier]}-invoice pack — pay ₹${priceFor(selectedTier)}`}
                 </button>
                 <p style={{ margin: '8px 0 0', fontSize: 11, color: '#666' }}>
-                  {billing === 'ANNUAL'
-                    ? 'An annual payment starts a fresh 365-day period from today (unused invoices and top-ups do not carry over).'
-                    : 'Each plan payment starts a fresh 30-day period from today (unused invoices and top-ups do not carry over).'}
+                  {billing === 'ANNUAL' ? 'Annual = 365 days, 12 months of invoices. ' : 'Monthly = 30 days. '}
+                  Paying before your current period ends is fine — the new period starts the day after it ends, so you don't lose any days
+                  {info.client.subscriptionOverride ? ' of complimentary access' : ''}. Unused invoices and top-ups do not carry over.
                 </p>
               </div>
             )}

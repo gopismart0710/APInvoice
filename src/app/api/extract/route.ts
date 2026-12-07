@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { reconcileInvoice } from '@/lib/digit-reconcile';
 import { prisma } from '@/lib/prisma';
-import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
+import { extractMultiPageInvoice, newUsageCollector, PROVIDER } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImages, singleImagePage } from '@/lib/pdf';
 import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
+import { groupPagesIntoInvoices } from '@/lib/split';
 import { getSession } from '@/lib/auth';
 import { computeAccessLevel, getUsagePeriodStart, isOverrideActive } from '@/lib/subscription';
 import { syncClientLifecycle } from '@/lib/subscription-server';
@@ -18,7 +19,14 @@ import { syncClientLifecycle } from '@/lib/subscription-server';
  * Runs the full inward pipeline: PDF → page images → per-page Gemini extraction →
  * merge across pages → item-master matching → GSTIN cross-check → persist Invoice.
  * Approval gating (Q7/Q8) happens after this — see /api/approve.
+ *
+ * A PDF that holds several invoices is split first (see lib/split.ts). Each invoice then goes
+ * through the same pipeline and is saved separately. Single-invoice uploads are unchanged.
  */
+
+type Saved = { invoice: unknown; requiresApproval: boolean };
+type ProcessResult = { response: NextResponse } | Saved;
+
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
@@ -84,12 +92,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'File(s) too large (max 40MB total)' }, { status: 413 });
   }
 
-  try {
-    const pageImages =
-      pdfCount === 1
-        ? await pdfToPageImages(Buffer.from(files[0].base64, 'base64'))
-        : files.flatMap((f) => singleImagePage(f.base64, f.mimeType));
-
+  /**
+   * Runs the full pipeline for one invoice's pages and saves it. Returns the saved invoice, or
+   * a response to send back instead (duplicate prompt, or an invoice that was already exported).
+   */
+  const processPages = async (pageImages: { base64: string; mimeType: string }[]): Promise<ProcessResult> => {
     // If we've seen this vendor before via GSTIN, pass its learned layout hints (Q4)
     // — we don't know the vendor's GSTIN until after extraction, so do a cheap first
     // pass with no hint, then re-run only if a known vendor is found AND has hints
@@ -105,7 +112,7 @@ export async function POST(req: NextRequest) {
     await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: true });
 
     const vendor = await resolveVendor(clientId, merged.vendorGstin, merged.vendorName);
-    const ownForCheck = ownGstin || client.gstin || '';
+    const ownForCheck = ownGstin || client!.gstin || '';
     const gstinMatch = ownForCheck ? crossCheckBuyerGstin(merged.buyerGstin, ownForCheck) : null;
 
     const matchedLineItems = await matchLineItems(
@@ -122,10 +129,12 @@ export async function POST(req: NextRequest) {
       where: { clientId_invoiceNumber: { clientId, invoiceNumber } },
     });
     if (existing?.status === 'EXPORTED') {
-      return NextResponse.json(
-        { error: `Invoice ${invoiceNumber} was already exported and can't be re-processed. Reject/reset it first if this was a mistake.` },
-        { status: 409 },
-      );
+      return {
+        response: NextResponse.json(
+          { error: `Invoice ${invoiceNumber} was already exported and can't be re-processed. Reject/reset it first if this was a mistake.` },
+          { status: 409 },
+        ),
+      };
     }
 
     // Duplicate-scan guard: staff sometimes scan the same physical invoice twice by
@@ -133,16 +142,18 @@ export async function POST(req: NextRequest) {
     // e.g. correcting a bad first attempt), warn and let them confirm before replacing
     // whatever's already on file.
     if (existing && !confirmDuplicate) {
-      return NextResponse.json({
-        duplicate: true,
-        existing: {
-          id: existing.id,
-          invoiceNumber: existing.invoiceNumber,
-          status: existing.status,
-          totalAmount: existing.totalAmount,
-          createdAt: existing.createdAt,
-        },
-      });
+      return {
+        response: NextResponse.json({
+          duplicate: true,
+          existing: {
+            id: existing.id,
+            invoiceNumber: existing.invoiceNumber,
+            status: existing.status,
+            totalAmount: existing.totalAmount,
+            createdAt: existing.createdAt,
+          },
+        }),
+      };
     }
 
     // Cross-check totals. A 6/8 correction is applied only when exactly one correction ties the totals.
@@ -193,7 +204,7 @@ export async function POST(req: NextRequest) {
       totalAmount: merged.totalAmount,
       pageCount: merged.pageCount,
       reconcileNotes: reconcileNotes ?? Prisma.DbNull,
-      status: client.requiresApproval ? ('PENDING_REVIEW' as const) : ('APPROVED' as const),
+      status: client!.requiresApproval ? ('PENDING_REVIEW' as const) : ('APPROVED' as const),
     };
     const lineItemRows = merged.lineItems.map((li, idx) => ({
       pageNumber: li.pageNumber,
@@ -244,7 +255,65 @@ export async function POST(req: NextRequest) {
       console.error('[extract] could not store page images', e); // never fail the upload over this
     }
 
-    return NextResponse.json({ invoice, requiresApproval: client.requiresApproval });
+    return { invoice, requiresApproval: client!.requiresApproval };
+  };
+
+  try {
+    const pageImages =
+      pdfCount === 1
+        ? await pdfToPageImages(Buffer.from(files[0].base64, 'base64'))
+        : files.flatMap((f) => singleImagePage(f.base64, f.mimeType));
+
+    // A single PDF may hold several invoices. Group its pages first (Anthropic provider only;
+    // SPLIT_INVOICES=off turns the step off). Otherwise the whole PDF is one invoice, as before.
+    let groups: number[][] = [pageImages.map((_, i) => i)];
+    if (pdfCount === 1 && pageImages.length > 1 && PROVIDER === 'anthropic' && process.env.SPLIT_INVOICES !== 'off') {
+      const splitUsage = newUsageCollector();
+      try {
+        groups = await groupPagesIntoInvoices(pageImages, splitUsage);
+      } finally {
+        await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: splitUsage, ok: true, errorNote: 'page grouping' });
+      }
+    }
+
+    // One invoice: same response as before.
+    if (groups.length <= 1) {
+      const result = await processPages(pageImages);
+      if ('response' in result) return result.response;
+      return NextResponse.json({ invoice: result.invoice, requiresApproval: result.requiresApproval });
+    }
+
+    // Several invoices in one PDF: save each one. A failed or duplicate invoice is reported
+    // back and the others still save.
+    const saved: unknown[] = [];
+    const skipped: { pages: string; reason: string }[] = [];
+    let requiresApproval = client.requiresApproval;
+    for (const group of groups) {
+      const label = group.length === 1 ? `page ${group[0] + 1}` : `pages ${group[0] + 1}–${group[group.length - 1] + 1}`;
+      try {
+        const result = await processPages(group.map((i) => pageImages[i]));
+        if ('response' in result) {
+          const data = await result.response.json();
+          skipped.push({
+            pages: label,
+            reason: data.duplicate
+              ? `invoice ${data.existing?.invoiceNumber} is already on file and was not replaced`
+              : (data.error ?? 'not saved'),
+          });
+        } else {
+          saved.push(result.invoice);
+          requiresApproval = result.requiresApproval;
+        }
+      } catch (e) {
+        console.error('[extract] split invoice failed', e);
+        skipped.push({ pages: label, reason: 'extraction failed' });
+      }
+    }
+
+    if (saved.length === 0) {
+      return NextResponse.json({ error: 'No invoice in this PDF could be saved', skipped }, { status: 409 });
+    }
+    return NextResponse.json({ invoice: saved[0], invoices: saved, requiresApproval, split: true, skipped });
   } catch (err) {
     console.error('[extract]', err);
     return NextResponse.json({ error: 'Extraction failed', detail: String(err) }, { status: 500 });

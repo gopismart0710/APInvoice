@@ -261,6 +261,11 @@ export default function Home() {
       }
       await loadInvoices(clientId);
       setSelected(data.invoice);
+      // A PDF with several invoices: say which parts were not saved, so staff can deal with them.
+      if (Array.isArray(data.skipped) && data.skipped.length > 0) {
+        const lines = data.skipped.map((s: { pages: string; reason: string }) => `• ${s.pages}: ${s.reason}`).join('\n');
+        alert(`${data.invoices?.length ?? 1} invoice(s) saved from this PDF. Not saved:\n${lines}`);
+      }
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed');
     } finally {

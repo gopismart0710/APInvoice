@@ -157,7 +157,7 @@ const ANTHROPIC_MODEL = (process.env.ANTHROPIC_MODEL || '').trim() || 'claude-ha
 // The model name to record in the usage log for invoice extraction.
 export const USED_MODEL = PROVIDER === 'anthropic' ? ANTHROPIC_MODEL : MODEL;
 
-async function callAnthropic(base64Data: string, mimeType: string, prompt: string): Promise<{ text: string; usage?: { input_tokens?: number; output_tokens?: number } }> {
+export async function callAnthropic(base64Data: string, mimeType: string, prompt: string): Promise<{ text: string; usage?: { input_tokens?: number; output_tokens?: number } }> {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -451,5 +451,36 @@ export async function extractMultiPageInvoice(
     layout: layoutNote,
     layoutWarnings: [...resolved.warnings, ...fid.warnings],
     pageCount: pages.length,
+  };
+}
+
+/**
+ * Multi-invoice PDFs: reads one page and reports which invoice it belongs to. Used only to
+ * group pages before extraction (Anthropic provider only). Returns the printed invoice number
+ * ('' if none is visible) and whether the page continues the previous invoice.
+ */
+export async function classifyPage(
+  base64Data: string,
+  mimeType: string,
+  usage?: UsageCollector,
+): Promise<{ invoiceNumber: string; continuation: boolean }> {
+  const prompt =
+    'This is one page of a scanned document that may contain several separate invoices. ' +
+    'Return a JSON object: {"invoiceNumber": "<the invoice number printed on this page exactly as printed, or empty string if none is visible>", ' +
+    '"continuation": <true only if this page is clearly the next page of the invoice before it (for example a page marked 2 of 3, or a totals page with no new invoice heading), otherwise false>}.';
+  const r = await withRetry(() => callAnthropic(base64Data, mimeType, prompt));
+  if (usage) {
+    usage.calls += 1;
+    usage.promptTokens += r.usage?.input_tokens ?? 0;
+    usage.outputTokens += r.usage?.output_tokens ?? 0;
+    usage.totalTokens += (r.usage?.input_tokens ?? 0) + (r.usage?.output_tokens ?? 0);
+  }
+  const cleaned = r.text.replace(/```json|```/g, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  const parsed = JSON.parse(cleaned.slice(start, end + 1)) as { invoiceNumber?: unknown; continuation?: unknown };
+  return {
+    invoiceNumber: typeof parsed.invoiceNumber === 'string' ? parsed.invoiceNumber : '',
+    continuation: parsed.continuation === true,
   };
 }

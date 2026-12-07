@@ -370,6 +370,16 @@ export default function Home() {
   };
 
   const [lineChoice, setLineChoice] = useState<Record<string, string>>({});
+  const [itemQuery, setItemQuery] = useState<Record<string, string>>({});
+  const [itemResults, setItemResults] = useState<Record<string, { internalCode: string; internalDesc: string }[]>>({});
+  const searchItems = async (invoiceId: string, lineId: string) => {
+    const q = (itemQuery[lineId] ?? '').trim();
+    if (q.length < 2) { window.alert('Type at least 2 characters to search the item master'); return; }
+    const res = await fetch(`/api/items/search?invoiceId=${encodeURIComponent(invoiceId)}&q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    if (!res.ok) { window.alert(data.error || 'Search failed'); return; }
+    setItemResults((prev) => ({ ...prev, [lineId]: data.items ?? [] }));
+  };
   const [confirmBusy, setConfirmBusy] = useState<string | null>(null);
   const confirmLine = async (invoiceId: string, lineId: string, internalCode: string, internalDesc?: string) => {
     setConfirmBusy(lineId);
@@ -921,6 +931,34 @@ export default function Home() {
                           </div>
                         )}
                         {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>not in item master</span>}
+                        {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && (
+                          <div style={{ marginTop: 4, minWidth: 200 }}>
+                            <div style={{ display: 'flex', gap: 4 }}>
+                              <input
+                                value={itemQuery[li.id] ?? ''}
+                                onChange={(e) => setItemQuery({ ...itemQuery, [li.id]: e.target.value })}
+                                onKeyDown={(e) => { if (e.key === 'Enter') searchItems(selected.id, li.id); }}
+                                placeholder="Search item master"
+                                style={{ fontSize: 12, width: '100%' }}
+                              />
+                              <button className="btn btn-sm" onClick={() => searchItems(selected.id, li.id)}>Search</button>
+                            </div>
+                            {(itemResults[li.id] ?? []).map((it) => (
+                              <button
+                                key={it.internalCode}
+                                className="btn btn-sm"
+                                disabled={confirmBusy === li.id}
+                                onClick={() => confirmLine(selected.id, li.id, it.internalCode, it.internalDesc)}
+                                style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 4, fontSize: 12 }}
+                              >
+                                {it.internalCode} — {it.internalDesc}
+                              </button>
+                            ))}
+                            {itemResults[li.id] && itemResults[li.id].length === 0 && (
+                              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>No item found. Check the spelling or add it to the item master.</div>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td>{li.description}</td>
                       <td>{li.hsn}</td>

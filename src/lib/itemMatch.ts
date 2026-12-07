@@ -1,6 +1,6 @@
 import { suggestItem } from './item-suggest';
 import { prisma } from './prisma';
-import { PART_RULE_DESCRIPTION_PREFIX, descriptionPartCandidates } from './partNo';
+import { PART_RULE_DESCRIPTION_PREFIX, PART_RULE_NO_SPACE, descriptionPartCandidates } from './partNo';
 
 /**
  * Exact-match only (Q6 — no fuzzy matching). Matches a vendor's printed item code/part no.
@@ -42,6 +42,26 @@ export async function matchLineItems(
           matchReason: null as string | null,
           matchOptions: null as unknown,
         };
+      }
+      // Vendor rule: the printed code has a line-wrap space inside it. Try it without spaces.
+      // Only a code already in the item master counts, so no new item master entries are made.
+      if (partNoRule === PART_RULE_NO_SPACE && code) {
+        const compact = code.replace(/\s+/g, '');
+        if (compact !== code) {
+          const hit = await prisma.itemMaster.findUnique({
+            where: { clientId_matchAttribute: { clientId, matchAttribute: compact } },
+          });
+          if (hit) {
+            return {
+              matched: true,
+              internalCode: hit.internalCode,
+              internalDesc: hit.internalDesc,
+              matchStatus: 'RULE_MATCH',
+              matchReason: `Spaces removed from printed code: ${compact}`,
+              matchOptions: null as unknown,
+            };
+          }
+        }
       }
       // Vendor rule: take the part number from the start of the description. Only a code that
       // is already in the item master counts, so this never creates new item master entries.

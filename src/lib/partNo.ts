@@ -2,11 +2,15 @@
 // "12631M86J20-SPROCKET,CRANKSHAFT" or "11193M74L00 HOSE, PCV". Pure string logic, no database.
 
 export const PART_RULE_DESCRIPTION_PREFIX = 'DESCRIPTION_PREFIX';
+// The printed item code wraps onto two lines, so it arrives with a space inside (e.g. "2871886001 05").
+// Removing all spaces gives the code the item master stores.
+export const PART_RULE_NO_SPACE = 'NO_SPACE';
 
 // Vendors (by GSTIN) whose invoices print the part number at the start of the description.
 // Automatic: no staff action. Only invoices from these exact GSTINs are affected.
 export const KNOWN_VENDOR_PART_RULES: Record<string, string> = {
   '33AAEFJ6182A1ZR': PART_RULE_DESCRIPTION_PREFIX, // Jailaxmi Motor, Salem
+  '33AAGCJ6429F2ZM': PART_RULE_NO_SPACE,           // Jagadamba Auto Private Limited
 };
 
 /**

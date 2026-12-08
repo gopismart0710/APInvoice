@@ -371,15 +371,45 @@ export default function Home() {
   };
 
   const [lineChoice, setLineChoice] = useState<Record<string, string>>({});
-  const [itemQuery, setItemQuery] = useState<Record<string, string>>({});
-  const [itemResults, setItemResults] = useState<Record<string, { internalCode: string; internalDesc: string }[]>>({});
-  const searchItems = async (invoiceId: string, lineId: string) => {
-    const q = (itemQuery[lineId] ?? '').trim();
-    if (q.length < 2) { window.alert('Type at least 2 characters to search the item master'); return; }
-    const res = await fetch(`/api/items/search?invoiceId=${encodeURIComponent(invoiceId)}&q=${encodeURIComponent(q)}`);
-    const data = await res.json();
-    if (!res.ok) { window.alert(data.error || 'Search failed'); return; }
-    setItemResults((prev) => ({ ...prev, [lineId]: data.items ?? [] }));
+  // Find-item window for lines not in the item master: live search as you type, with filters
+  const [itemModal, setItemModal] = useState<{ invoiceId: string; lineId: string; printedCode: string; description: string } | null>(null);
+  const [itemQuery, setItemQuery] = useState('');
+  const [itemScope, setItemScope] = useState<'all' | 'code' | 'desc'>('all');
+  const [itemResults, setItemResults] = useState<{ internalCode: string; internalDesc: string }[]>([]);
+  const [itemSearching, setItemSearching] = useState(false);
+  const itemReq = useRef(0);
+  useEffect(() => {
+    if (!itemModal) return;
+    const q = itemQuery.trim();
+    if (q.length < 2) { setItemResults([]); setItemSearching(false); return; }
+    const id = ++itemReq.current;
+    setItemSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/items/search?invoiceId=${encodeURIComponent(itemModal.invoiceId)}&q=${encodeURIComponent(q)}&scope=${itemScope}`);
+        const data = await res.json();
+        if (id !== itemReq.current) return; // a newer search has started
+        setItemResults(res.ok ? (data.items ?? []) : []);
+      } catch {
+        if (id === itemReq.current) setItemResults([]);
+      } finally {
+        if (id === itemReq.current) setItemSearching(false);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [itemQuery, itemScope, itemModal]);
+  const openItemModal = (invoiceId: string, li: { id: string; vendorItemCode?: string | null; description?: string | null }) => {
+    setItemQuery('');
+    setItemScope('all');
+    setItemResults([]);
+    setItemModal({ invoiceId, lineId: li.id, printedCode: li.vendorItemCode || '', description: li.description || '' });
+  };
+  const closeItemModal = () => setItemModal(null);
+  const chooseItem = (it: { internalCode: string; internalDesc: string }) => {
+    if (!itemModal) return;
+    const m = itemModal;
+    setItemModal(null);
+    confirmLine(m.invoiceId, m.lineId, it.internalCode, it.internalDesc);
   };
   const [confirmBusy, setConfirmBusy] = useState<string | null>(null);
   const confirmLine = async (invoiceId: string, lineId: string, internalCode: string, internalDesc?: string) => {
@@ -608,6 +638,90 @@ export default function Home() {
               <button className="btn btn-outline" style={{ marginTop: 16 }} onClick={() => setScanQrUrl(null)}>
                 Close
               </button>
+            </div>
+          </div>
+        )}
+
+        {itemModal && (
+          <div className="detail-overlay" onClick={closeItemModal}>
+            <div
+              className="detail-panel"
+              style={{ maxWidth: 720, width: '92vw' }}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => { if (e.key === 'Escape') closeItemModal(); }}
+            >
+              <h3 style={{ marginTop: 0 }}>Find item in item master</h3>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>
+                Printed code <strong style={{ fontFamily: 'monospace' }}>{itemModal.printedCode || '—'}</strong>
+                {itemModal.description ? <> · {itemModal.description}</> : null}
+              </div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+                <input
+                  autoFocus
+                  type="search"
+                  value={itemQuery}
+                  onChange={(e) => setItemQuery(e.target.value)}
+                  placeholder="Type item code or description…"
+                  style={{ flex: 1, minWidth: 240 }}
+                />
+                <div style={{ display: 'flex', border: '1px solid #d0d5dd', borderRadius: 8, overflow: 'hidden' }}>
+                  {([['all', 'All'], ['code', 'Item code'], ['desc', 'Description']] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setItemScope(value)}
+                      style={{
+                        padding: '7px 12px',
+                        fontSize: 13,
+                        border: 0,
+                        cursor: 'pointer',
+                        background: itemScope === value ? '#1f2937' : '#fff',
+                        color: itemScope === value ? '#fff' : '#1f2937',
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ minHeight: 280, maxHeight: '55vh', overflowY: 'auto', border: '1px solid #eaecf0', borderRadius: 8 }}>
+                {itemQuery.trim().length < 2 ? (
+                  <div style={{ padding: 24, fontSize: 14, color: 'var(--text-muted)' }}>Type at least 2 characters. Results update as you type.</div>
+                ) : itemResults.length === 0 ? (
+                  <div style={{ padding: 24, fontSize: 14, color: 'var(--text-muted)' }}>
+                    {itemSearching ? 'Searching…' : 'No item found. Try another word, or change the filter.'}
+                  </div>
+                ) : (
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+                    <thead>
+                      <tr style={{ background: '#f9fafb', textAlign: 'left' }}>
+                        <th style={{ padding: '8px 12px', fontWeight: 600 }}>Item code</th>
+                        <th style={{ padding: '8px 12px', fontWeight: 600 }}>Description</th>
+                        <th style={{ padding: '8px 12px' }} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {itemResults.map((it) => (
+                        <tr key={it.internalCode} style={{ borderTop: '1px solid #eaecf0' }}>
+                          <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 600, whiteSpace: 'nowrap' }}>{it.internalCode}</td>
+                          <td style={{ padding: '8px 12px' }}>{it.internalDesc}</td>
+                          <td style={{ padding: '8px 12px', textAlign: 'right' }}>
+                            <button className="btn btn-primary btn-sm" disabled={confirmBusy === itemModal.lineId} onClick={() => chooseItem(it)}>
+                              Select
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {itemResults.length > 0 ? `${itemResults.length} match${itemResults.length === 1 ? '' : 'es'}` : ''}
+                </span>
+                <button className="btn btn-outline" onClick={closeItemModal}>Cancel</button>
+              </div>
             </div>
           </div>
         )}
@@ -935,32 +1049,9 @@ export default function Home() {
                         )}
                         {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>not in item master</span>}
                         {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && (
-                          <div style={{ marginTop: 4, minWidth: 200 }}>
-                            <div style={{ display: 'flex', gap: 4 }}>
-                              <input
-                                value={itemQuery[li.id] ?? ''}
-                                onChange={(e) => setItemQuery({ ...itemQuery, [li.id]: e.target.value })}
-                                onKeyDown={(e) => { if (e.key === 'Enter') searchItems(selected.id, li.id); }}
-                                placeholder="Search item master"
-                                style={{ fontSize: 12, width: '100%' }}
-                              />
-                              <button className="btn btn-sm" onClick={() => searchItems(selected.id, li.id)}>Search</button>
-                            </div>
-                            {(itemResults[li.id] ?? []).map((it) => (
-                              <button
-                                key={it.internalCode}
-                                className="btn btn-sm"
-                                disabled={confirmBusy === li.id}
-                                onClick={() => confirmLine(selected.id, li.id, it.internalCode, it.internalDesc)}
-                                style={{ display: 'block', width: '100%', textAlign: 'left', marginTop: 4, fontSize: 12 }}
-                              >
-                                {it.internalCode} — {it.internalDesc}
-                              </button>
-                            ))}
-                            {itemResults[li.id] && itemResults[li.id].length === 0 && (
-                              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>No item found. Check the spelling or add it to the item master.</div>
-                            )}
-                          </div>
+                          <button className="btn btn-outline btn-sm" style={{ marginTop: 4 }} onClick={() => openItemModal(selected.id, li)}>
+                            Find item…
+                          </button>
                         )}
                       </td>
                       <td>{li.description}</td>

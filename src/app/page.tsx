@@ -405,6 +405,18 @@ export default function Home() {
     setItemModal({ invoiceId, lineId: li.id, printedCode: li.vendorItemCode || '', description: li.description || '' });
   };
   const closeItemModal = () => setItemModal(null);
+  const [grpoModal, setGrpoModal] = useState<{ invoiceNumber: string; check: any | null; error: string | null } | null>(null);
+  const openGrpo = async (inv: Invoice) => {
+    setGrpoModal({ invoiceNumber: inv.invoiceNumber, check: null, error: null });
+    try {
+      const res = await fetch(`/api/invoices/${inv.id}/grpo`, { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Check failed');
+      setGrpoModal({ invoiceNumber: inv.invoiceNumber, check: data, error: null });
+    } catch (e: any) {
+      setGrpoModal({ invoiceNumber: inv.invoiceNumber, check: null, error: e?.message || 'Check failed' });
+    }
+  };
   const chooseItem = (it: { internalCode: string; internalDesc: string }) => {
     if (!itemModal) return;
     const m = itemModal;
@@ -642,6 +654,39 @@ export default function Home() {
           </div>
         )}
 
+        {grpoModal && (
+          <div className="detail-overlay" onClick={() => setGrpoModal(null)}>
+            <div className="detail-panel" style={{ maxWidth: 720, width: '92vw' }} onClick={(e) => e.stopPropagation()}>
+              <h3 style={{ marginTop: 0 }}>Push to draft GRPO · {grpoModal.invoiceNumber}</h3>
+              {grpoModal.error && <div style={{ color: '#b42318', marginBottom: 12 }}>{grpoModal.error}</div>}
+              {!grpoModal.check && !grpoModal.error && <div style={{ color: 'var(--text-muted)' }}>Checking…</div>}
+              {grpoModal.check && (
+                <>
+                  <div style={{ fontWeight: 600, marginBottom: 10, color: grpoModal.check.ok ? '#067647' : '#b42318' }}>
+                    {grpoModal.check.ok ? 'All checks passed.' : 'Fix these before the push can go ahead:'}
+                  </div>
+                  {grpoModal.check.headerErrors.length > 0 && (
+                    <ul style={{ marginTop: 0 }}>
+                      {grpoModal.check.headerErrors.map((e: string) => <li key={e}>{e}</li>)}
+                    </ul>
+                  )}
+                  {grpoModal.check.lines.some((l: any) => l.errors.length > 0) && (
+                    <ul>
+                      {grpoModal.check.lines.filter((l: any) => l.errors.length > 0).map((l: any, i: number) => (
+                        <li key={i}>Line {l.lineNo ?? '–'} {l.vendorItemCode ? `(${l.vendorItemCode})` : ''}: {l.errors.join('; ')}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 12 }}>{grpoModal.check.pushNote}</div>
+                </>
+              )}
+              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18 }}>
+                <button className="btn btn-primary" disabled title="Waiting for the ERP draft GRPO API spec">Push to ERP (not connected yet)</button>
+                <button className="btn btn-outline" onClick={() => setGrpoModal(null)}>Close</button>
+              </div>
+            </div>
+          </div>
+        )}
         {itemModal && (
           <div className="detail-overlay" onClick={closeItemModal}>
             <div
@@ -790,6 +835,11 @@ export default function Home() {
                       {(inv.status === 'APPROVED' || inv.status === 'EXPORTED') && (
                         <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); exportExcel(inv.id); }}>
                           Download Excel
+                        </button>
+                      )}
+                      {(inv.status === 'APPROVED' || inv.status === 'EXPORTED') && (
+                        <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); openGrpo(inv); }}>
+                          Push to draft GRPO
                         </button>
                       )}
                       {(inv.status === 'EXPORTED' || inv.status === 'REJECTED') && (

@@ -62,7 +62,7 @@ export async function GET(req: NextRequest) {
 
   const { filename, buffer } = await buildInvoiceExcel(invoiceId);
 
-  await prisma.invoice.update({ where: { id: invoiceId }, data: { status: 'EXPORTED' } });
+  await prisma.invoice.update({ where: { id: invoiceId }, data: { status: 'EXPORTED', exportedAt: invoice.exportedAt ?? new Date() } });
   // Exported = safely in the client's books; the scanned images are no longer needed.
   await prisma.invoicePage.deleteMany({ where: { invoiceId } }).catch(() => {});
 

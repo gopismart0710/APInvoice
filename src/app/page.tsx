@@ -50,6 +50,7 @@ interface Invoice {
   approvedBy: string | null;
   pageCount: number;
   sourceFileName: string | null;
+  exportedAt?: string | null;
   createdAt: string;
   vendorId?: string | null;
   vendor: { name: string; vendorType?: string; vendorCode?: string | null } | null;
@@ -641,6 +642,7 @@ export default function Home() {
                   <th>Invoice No</th>
                   <th>Vendor</th>
                   <th>Date</th>
+                  <th>Exported</th>
                   <th>Total</th>
                   <th>Status</th>
                   <th></th>
@@ -657,6 +659,7 @@ export default function Home() {
                     </td>
                     <td>{inv.vendor?.name ?? '—'}</td>
                     <td>{inv.invoiceDate ?? '—'}</td>
+                    <td>{inv.exportedAt ? fmtDate(inv.exportedAt) : '—'}</td>
                     <td>₹{inv.totalAmount ?? '—'}</td>
                     <td>
                       <span className={`badge ${STATUS_CLASS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span>

@@ -230,6 +230,7 @@ model Invoice {
   status            InvoiceStatus   @default(EXTRACTED)
   approvedBy        String?
   approvedAt        DateTime?
+  exportedAt        DateTime?                             // first time the invoice was exported (Excel download or ERP push)
 
   sourceFileUrl     String?                              // scanned copy, for approval side-by-side view
   sourceFileName    String?                              // original filename as uploaded, so staff can cross-check the right file was picked

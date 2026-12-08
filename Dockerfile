@@ -14,6 +14,8 @@ RUN npm run build
 FROM node:20-alpine AS runner
 WORKDIR /app
 RUN apk add --no-cache poppler-utils openssl
+# Fonts for pdftoppm: PDFs that use standard (non-embedded) fonts such as Helvetica render blank without one.
+RUN apk add --no-cache font-liberation fontconfig
 RUN apk add --no-cache poppler-utils
 ENV NODE_ENV=production
 COPY --from=builder /app/public ./public

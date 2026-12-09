@@ -4,7 +4,7 @@ import { reconcileInvoice } from '@/lib/digit-reconcile';
 import { prisma } from '@/lib/prisma';
 import { extractMultiPageInvoice, newUsageCollector, PROVIDER } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
-import { pdfToPageImages, singleImagePage } from '@/lib/pdf';
+import { pdfToPageImagesWithReport, singleImagePage } from '@/lib/pdf';
 import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
 import { groupPagesIntoInvoices } from '@/lib/split';
@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
    * Runs the full pipeline for one invoice's pages and saves it. Returns the saved invoice, or
    * a response to send back instead (duplicate prompt, or an invoice that was already exported).
    */
-  const processPages = async (pageImages: { base64: string; mimeType: string }[], pdfBase64?: string): Promise<ProcessResult> => {
+  const processPages = async (pageImages: { base64: string; mimeType: string }[], pdfBase64?: string, fontProblem = false): Promise<ProcessResult> => {
     // If we've seen this vendor before via GSTIN, pass its learned layout hints (Q4)
     // — we don't know the vendor's GSTIN until after extraction, so do a cheap first
     // pass with no hint, then re-run only if a known vendor is found AND has hints
@@ -225,6 +225,7 @@ export async function POST(req: NextRequest) {
       totalAmount: merged.totalAmount,
       pageCount: merged.pageCount,
       reconcileNotes: reconcileNotes ?? Prisma.DbNull,
+      pdfFontWarning: fontProblem,
       status: client!.requiresApproval ? ('PENDING_REVIEW' as const) : ('APPROVED' as const),
     };
     const lineItemRows = merged.lineItems.map((li, idx) => ({
@@ -287,10 +288,15 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    const pageImages =
-      pdfCount === 1
-        ? await pdfToPageImages(Buffer.from(files[0].base64, 'base64'))
-        : files.flatMap((f) => singleImagePage(f.base64, f.mimeType));
+    let fontProblem = false;
+    let pageImages: { base64: string; mimeType: string }[];
+    if (pdfCount === 1) {
+      const rendered = await pdfToPageImagesWithReport(Buffer.from(files[0].base64, 'base64'));
+      pageImages = rendered.images;
+      fontProblem = rendered.fontProblem;
+    } else {
+      pageImages = files.flatMap((f) => singleImagePage(f.base64, f.mimeType));
+    }
 
     // A single PDF may hold several invoices. Group its pages first (Anthropic provider only;
     // SPLIT_INVOICES=off turns the step off). Otherwise the whole PDF is one invoice, as before.
@@ -306,7 +312,7 @@ export async function POST(req: NextRequest) {
 
     // One invoice: same response as before.
     if (groups.length <= 1) {
-      const result = await processPages(pageImages, pdfCount === 1 ? files[0].base64 : undefined);
+      const result = await processPages(pageImages, pdfCount === 1 ? files[0].base64 : undefined, fontProblem);
       if ('response' in result) return result.response;
       return NextResponse.json({ invoice: result.invoice, requiresApproval: result.requiresApproval });
     }
@@ -319,7 +325,7 @@ export async function POST(req: NextRequest) {
     for (const group of groups) {
       const label = group.length === 1 ? `page ${group[0] + 1}` : `pages ${group[0] + 1}–${group[group.length - 1] + 1}`;
       try {
-        const result = await processPages(group.map((i) => pageImages[i]));
+        const result = await processPages(group.map((i) => pageImages[i]), undefined, fontProblem);
         if ('response' in result) {
           const data = await result.response.json();
           skipped.push({

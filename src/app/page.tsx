@@ -51,6 +51,7 @@ interface Invoice {
   pageCount: number;
   sourceFileName: string | null;
   exportedAt?: string | null;
+  pdfFontWarning?: boolean;
   createdAt: string;
   vendorId?: string | null;
   vendor: { name: string; vendorType?: string; vendorCode?: string | null } | null;
@@ -197,7 +198,10 @@ export default function Home() {
 
   // The client's own GSTIN: a client login carries it; Trustline admin picks a client.
   const ownGstin = user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.gstin ?? null : user?.clientGstin ?? null;
-  const warningsFor = (inv: Invoice) => invoiceWarnings(inv, ownGstin);
+  const warningsFor = (inv: Invoice) => [
+    ...(inv.pdfFontWarning ? ['Font missing in the PDF, so the page picture may be blank or wrong. Check the original PDF.'] : []),
+    ...invoiceWarnings(inv, ownGstin),
+  ];
   const [pageImgs, setPageImgs] = useState<{ id: string; pageNumber: number }[]>([]);
   const [pdfId, setPdfId] = useState<string | null>(null);
   const [reextracting, setReextracting] = useState(false);

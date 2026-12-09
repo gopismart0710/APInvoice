@@ -231,6 +231,7 @@ model Invoice {
   approvedBy        String?
   approvedAt        DateTime?
   exportedAt        DateTime?                             // first time the invoice was exported (Excel download or ERP push)
+  pdfFontWarning    Boolean @default(false)              // the PDF's fonts are broken or missing, so the page picture may be blank
 
   sourceFileUrl     String?                              // scanned copy, for approval side-by-side view
   sourceFileName    String?                              // original filename as uploaded, so staff can cross-check the right file was picked

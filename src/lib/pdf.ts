@@ -11,9 +11,15 @@ const execFileAsync = promisify(execFile);
  * so a multi-page invoice can be sent to Gemini one page at a time (extraction.ts).
  * Requires `poppler-utils` on the host — installed in the Dockerfile.
  */
-export async function pdfToPageImages(
+/**
+ * Poppler prints these when the PDF's fonts are broken or missing. The page picture is then
+ * often blank or wrong, so staff are told to check the original PDF.
+ */
+const FONT_PROBLEM = /font|language pack/i;
+
+export async function pdfToPageImagesWithReport(
   pdfBuffer: Buffer,
-): Promise<{ base64: string; mimeType: string }[]> {
+): Promise<{ images: { base64: string; mimeType: string }[]; fontProblem: boolean }> {
   const dir = await mkdtemp(path.join(tmpdir(), 'tinvoice-'));
   const pdfPath = path.join(dir, 'input.pdf');
   const outPrefix = path.join(dir, 'page');
@@ -21,7 +27,8 @@ export async function pdfToPageImages(
   try {
     await writeFile(pdfPath, pdfBuffer);
     // -r 200: 200 DPI is a good balance of legibility vs. payload size for Gemini
-    await execFileAsync('pdftoppm', ['-png', '-r', '200', pdfPath, outPrefix]);
+    const { stderr } = await execFileAsync('pdftoppm', ['-png', '-r', '200', pdfPath, outPrefix]);
+    const fontProblem = FONT_PROBLEM.test(String(stderr ?? ''));
 
     const files = (await readdir(dir))
       .filter((f) => f.startsWith('page') && f.endsWith('.png'))
@@ -35,10 +42,17 @@ export async function pdfToPageImages(
         mimeType: 'image/png',
       })),
     );
-    return images;
+    return { images, fontProblem };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** Same as pdfToPageImagesWithReport, without the font report. */
+export async function pdfToPageImages(
+  pdfBuffer: Buffer,
+): Promise<{ base64: string; mimeType: string }[]> {
+  return (await pdfToPageImagesWithReport(pdfBuffer)).images;
 }
 
 /** Single-image (JPEG/PNG) invoices skip PDF rendering entirely. */

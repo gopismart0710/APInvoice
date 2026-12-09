@@ -1099,8 +1099,8 @@ export default function Home() {
                         )}
                         {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>not in item master</span>}
                         {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && (
-                          <button className="btn btn-outline btn-sm" style={{ marginTop: 4 }} onClick={() => openItemModal(selected.id, li)}>
-                            Find item…
+                          <button className="btn btn-outline btn-sm" style={{ marginTop: 4, whiteSpace: 'nowrap' }} onClick={() => openItemModal(selected.id, li)}>
+                            Find
                           </button>
                         )}
                       </td>

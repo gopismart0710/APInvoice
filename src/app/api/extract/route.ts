@@ -114,13 +114,14 @@ export async function POST(req: NextRequest) {
     // Fallback: if the page picture gave neither an invoice number nor a total (e.g. the PDF's
     // fonts are broken so the picture is blank), send the PDF file itself to Gemini. Invoices
     // that already read correctly never reach this step.
-    const unreadable = !merged.invoiceNumber?.trim() && !String(merged.totalAmount ?? '').trim();
+    const positiveTotal = (v: unknown) => Number(String(v ?? '').replace(/,/g, '')) > 0;
+    const unreadable = !merged.invoiceNumber?.trim() || !positiveTotal(merged.totalAmount);
     if (unreadable && pdfBase64) {
       const fbUsage = newUsageCollector();
       try {
         const retry = await extractMultiPageInvoice([{ base64: pdfBase64, mimeType: 'application/pdf' }], undefined, fbUsage, true);
         await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: fbUsage, ok: true, errorNote: 'Gemini PDF fallback' });
-        if (retry.invoiceNumber?.trim() || String(retry.totalAmount ?? '').trim()) merged = retry;
+        if (retry.invoiceNumber?.trim() && positiveTotal(retry.totalAmount)) merged = retry;
       } catch (e) {
         await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: fbUsage, ok: false, errorNote: `Gemini PDF fallback: ${String(e)}` });
       }

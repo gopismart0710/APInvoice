@@ -48,7 +48,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     }
   }
 
-  const pages = await prisma.invoicePage.findMany({ where: { invoiceId: invoice.id }, orderBy: { pageNumber: 'asc' } });
+  const pages = await prisma.invoicePage.findMany({ where: { invoiceId: invoice.id, pageNumber: { gt: 0 } }, orderBy: { pageNumber: 'asc' } });
   if (pages.length === 0) {
     return NextResponse.json(
       { error: 'The original scan was not saved for this invoice (it was uploaded before this feature). Please upload it again.' },

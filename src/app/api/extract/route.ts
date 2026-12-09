@@ -268,6 +268,13 @@ export async function POST(req: NextRequest) {
           data: Buffer.from(img.base64, 'base64'),
         })),
       });
+      // The original PDF file, kept beside the pictures so staff can open it when a picture is blank.
+      // Only for a single PDF upload (pdfBase64 is passed only on that path).
+      if (pdfBase64) {
+        await prisma.invoicePage.create({
+          data: { invoiceId: invoice.id, pageNumber: 0, mimeType: 'application/pdf', data: Buffer.from(pdfBase64, 'base64') },
+        });
+      }
     } catch (e) {
       console.error('[extract] could not store page images', e); // never fail the upload over this
     }

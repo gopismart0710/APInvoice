@@ -15,10 +15,12 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
 
+  // pageNumber 0 is the original PDF file (when one was uploaded); the rest are page pictures.
   const pages = await prisma.invoicePage.findMany({
-    where: { invoiceId: params.id },
+    where: { invoiceId: params.id, pageNumber: { gt: 0 } },
     select: { id: true, pageNumber: true },
     orderBy: { pageNumber: 'asc' },
   });
-  return NextResponse.json({ pages }, { headers: { 'Cache-Control': 'no-store' } });
+  const pdf = await prisma.invoicePage.findFirst({ where: { invoiceId: params.id, pageNumber: 0 }, select: { id: true } });
+  return NextResponse.json({ pages, pdfId: pdf?.id ?? null }, { headers: { 'Cache-Control': 'no-store' } });
 }

@@ -199,6 +199,7 @@ export default function Home() {
   const ownGstin = user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.gstin ?? null : user?.clientGstin ?? null;
   const warningsFor = (inv: Invoice) => invoiceWarnings(inv, ownGstin);
   const [pageImgs, setPageImgs] = useState<{ id: string; pageNumber: number }[]>([]);
+  const [pdfId, setPdfId] = useState<string | null>(null);
   const [reextracting, setReextracting] = useState(false);
 
   // Scanned page image(s) are kept until the invoice is exported — load their ids when an
@@ -209,7 +210,7 @@ export default function Home() {
     let cancelled = false;
     fetch(`/api/invoices/${selected.id}/images`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { pages: [] }))
-      .then((d) => { if (!cancelled) setPageImgs(d.pages ?? []); })
+      .then((d) => { if (!cancelled) { setPageImgs(d.pages ?? []); setPdfId(d.pdfId ?? null); } })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [selected?.id, selected?.status]);
@@ -878,6 +879,11 @@ export default function Home() {
             {pageImgs.length > 0 && (
               <div className="detail-images">
                 <div className="field-label" style={{ marginBottom: 6 }}>Original scan — click to open full size</div>
+                {pdfId && (
+                  <a href={`/api/invoices/${selected.id}/images/${pdfId}`} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginBottom: 8, fontSize: 13, fontWeight: 600 }}>
+                    Open original PDF
+                  </a>
+                )}
                 {pageImgs.map((pg) => (
                   <a key={pg.id} href={`/api/invoices/${selected.id}/images/${pg.id}`} target="_blank" rel="noreferrer" onClick={(e) => { if (imgThumb) { e.preventDefault(); setImgThumb(false); } }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}

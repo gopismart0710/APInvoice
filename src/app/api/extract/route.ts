@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
    * Runs the full pipeline for one invoice's pages and saves it. Returns the saved invoice, or
    * a response to send back instead (duplicate prompt, or an invoice that was already exported).
    */
-  const processPages = async (pageImages: { base64: string; mimeType: string }[]): Promise<ProcessResult> => {
+  const processPages = async (pageImages: { base64: string; mimeType: string }[], pdfBase64?: string): Promise<ProcessResult> => {
     // If we've seen this vendor before via GSTIN, pass its learned layout hints (Q4)
     // — we don't know the vendor's GSTIN until after extraction, so do a cheap first
     // pass with no hint, then re-run only if a known vendor is found AND has hints
@@ -110,6 +110,21 @@ export async function POST(req: NextRequest) {
       throw e;
     }
     await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: true });
+
+    // Fallback: if the page picture gave neither an invoice number nor a total (e.g. the PDF's
+    // fonts are broken so the picture is blank), send the PDF file itself to Gemini. Invoices
+    // that already read correctly never reach this step.
+    const unreadable = !merged.invoiceNumber?.trim() && !String(merged.totalAmount ?? '').trim();
+    if (unreadable && pdfBase64) {
+      const fbUsage = newUsageCollector();
+      try {
+        const retry = await extractMultiPageInvoice([{ base64: pdfBase64, mimeType: 'application/pdf' }], undefined, fbUsage, true);
+        await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: fbUsage, ok: true, errorNote: 'Gemini PDF fallback' });
+        if (retry.invoiceNumber?.trim() || String(retry.totalAmount ?? '').trim()) merged = retry;
+      } catch (e) {
+        await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: fbUsage, ok: false, errorNote: `Gemini PDF fallback: ${String(e)}` });
+      }
+    }
 
     const vendor = await resolveVendor(clientId, merged.vendorGstin, merged.vendorName);
     const ownForCheck = ownGstin || client!.gstin || '';
@@ -278,7 +293,7 @@ export async function POST(req: NextRequest) {
 
     // One invoice: same response as before.
     if (groups.length <= 1) {
-      const result = await processPages(pageImages);
+      const result = await processPages(pageImages, pdfCount === 1 ? files[0].base64 : undefined);
       if ('response' in result) return result.response;
       return NextResponse.json({ invoice: result.invoice, requiresApproval: result.requiresApproval });
     }

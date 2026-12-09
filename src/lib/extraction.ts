@@ -283,6 +283,7 @@ export async function extractPage(
   mimeType: string,
   vendorHint?: string,
   usage?: UsageCollector,
+  forceGemini = false,
 ): Promise<ExtractedPage> {
   const parts = [
     { inlineData: { mimeType, data: base64Data } },
@@ -291,7 +292,7 @@ export async function extractPage(
 
   let raw = '';
   let done = false;
-  if (PROVIDER === 'anthropic') {
+  if (PROVIDER === 'anthropic' && !forceGemini) {
     const r = await withRetry(() => callAnthropic(base64Data, mimeType, EXTRACTION_PROMPT(vendorHint)));
     if (usage) {
       const inTok = r.usage?.input_tokens ?? 0;
@@ -379,9 +380,10 @@ export async function extractMultiPageInvoice(
   pageImages: { base64: string; mimeType: string }[],
   vendorHint?: string,
   usage?: UsageCollector,
+  forceGemini = false,
 ): Promise<MergedInvoice> {
   const pages = await Promise.all(
-    pageImages.map((p) => extractPage(p.base64, p.mimeType, vendorHint, usage)),
+    pageImages.map((p) => extractPage(p.base64, p.mimeType, vendorHint, usage, forceGemini)),
   );
 
   const firstNonEmpty = (key: keyof ExtractedPage): string => {

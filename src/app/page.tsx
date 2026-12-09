@@ -655,7 +655,7 @@ export default function Home() {
         )}
 
         {grpoModal && (
-          <div className="detail-overlay" onClick={() => setGrpoModal(null)}>
+          <div className="detail-overlay" style={{ zIndex: 60 }} onClick={() => setGrpoModal(null)}>
             <div className="detail-panel" style={{ maxWidth: 720, width: '92vw' }} onClick={(e) => e.stopPropagation()}>
               <h3 style={{ marginTop: 0 }}>Push to draft GRPO · {grpoModal.invoiceNumber}</h3>
               {grpoModal.error && <div style={{ color: '#b42318', marginBottom: 12 }}>{grpoModal.error}</div>}
@@ -688,7 +688,7 @@ export default function Home() {
           </div>
         )}
         {itemModal && (
-          <div className="detail-overlay" onClick={closeItemModal}>
+          <div className="detail-overlay" style={{ zIndex: 60 }} onClick={closeItemModal}>
             <div
               className="detail-panel"
               style={{ maxWidth: 720, width: '92vw' }}

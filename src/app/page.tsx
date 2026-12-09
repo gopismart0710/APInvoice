@@ -880,9 +880,16 @@ export default function Home() {
               <div className="detail-images">
                 <div className="field-label" style={{ marginBottom: 6 }}>Original scan — click to open full size</div>
                 {pdfId && (
-                  <a href={`/api/invoices/${selected.id}/images/${pdfId}`} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginBottom: 8, fontSize: 13, fontWeight: 600 }}>
-                    Open original PDF
-                  </a>
+                  <>
+                    <a href={`/api/invoices/${selected.id}/images/${pdfId}`} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginBottom: 8, fontSize: 13, fontWeight: 600 }}>
+                      Open original PDF
+                    </a>
+                    <iframe
+                      src={`/api/invoices/${selected.id}/images/${pdfId}#toolbar=1`}
+                      title="Original PDF"
+                      style={{ width: '100%', height: 640, border: '1px solid var(--border)', borderRadius: 6, marginBottom: 8, background: '#fff' }}
+                    />
+                  </>
                 )}
                 {pageImgs.map((pg) => (
                   <a key={pg.id} href={`/api/invoices/${selected.id}/images/${pg.id}`} target="_blank" rel="noreferrer" onClick={(e) => { if (imgThumb) { e.preventDefault(); setImgThumb(false); } }}>

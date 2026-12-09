@@ -121,6 +121,7 @@ export async function POST(req: NextRequest) {
       try {
         const retry = await extractMultiPageInvoice([{ base64: pdfBase64, mimeType: 'application/pdf' }], undefined, fbUsage, true);
         await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: fbUsage, ok: true, errorNote: 'Gemini PDF fallback' });
+        console.log('[extract] Gemini PDF fallback result:', JSON.stringify({ invoiceNumber: retry.invoiceNumber, totalAmount: retry.totalAmount, lines: retry.lineItems?.length ?? 0 }));
         if (retry.invoiceNumber?.trim() && positiveTotal(retry.totalAmount)) merged = retry;
       } catch (e) {
         await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: fbUsage, ok: false, errorNote: `Gemini PDF fallback: ${String(e)}` });

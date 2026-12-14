@@ -402,8 +402,17 @@ export async function extractMultiPageInvoice(
     return '';
   };
 
+  // Drop rows that are not goods lines. Typically the HSN-wise tax summary printed at the foot of
+  // an invoice: it carries only an HSN code and zero amounts, with no item code or description.
+  const num = (v: unknown) => Number(String(v ?? '').replace(/,/g, '')) || 0;
+  const isSummaryRow = (li: ExtractedLineItem) =>
+    !String(li.vendorItemCode ?? '').trim() &&
+    !String(li.description ?? '').trim() &&
+    [li.qty, li.rate, li.taxable, li.total].every((v) => num(v) === 0);
   const rawLineItems = pages.flatMap((p, idx) =>
-    p.lineItems.map((li) => ({ ...li, pageNumber: idx + 1 })),
+    p.lineItems
+      .filter((li) => !isSummaryRow(li))
+      .map((li) => ({ ...li, pageNumber: idx + 1 })),
   );
 
   // Work out taxable and discount per line from the invoice's own printed totals.

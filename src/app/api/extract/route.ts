@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { reconcileInvoice } from '@/lib/digit-reconcile';
 import { prisma } from '@/lib/prisma';
-import { extractMultiPageInvoice, newUsageCollector, PROVIDER } from '@/lib/extraction';
+import { extractMultiPageInvoice, newUsageCollector, PROVIDER, type MergedInvoice } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImagesWithReport, singleImagePage } from '@/lib/pdf';
+import { parseNemaWorkbook } from '@/lib/nema-excel';
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
 import { groupPagesIntoInvoices } from '@/lib/split';
@@ -48,9 +51,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Each file needs base64 and mimeType' }, { status: 400 });
   }
   const pdfCount = files.filter((f) => f.mimeType === 'application/pdf').length;
-  if (pdfCount > 0 && files.length > 1) {
+  if ((pdfCount > 0 || files.some((f) => f.mimeType === XLSX_MIME)) && files.length > 1) {
     return NextResponse.json(
-      { error: 'A PDF already contains its own pages — upload it alone, not alongside other files' },
+      { error: 'A PDF or Excel file already contains its own pages — upload it alone, not alongside other files' },
       { status: 400 },
     );
   }
@@ -96,27 +99,37 @@ export async function POST(req: NextRequest) {
    * Runs the full pipeline for one invoice's pages and saves it. Returns the saved invoice, or
    * a response to send back instead (duplicate prompt, or an invoice that was already exported).
    */
-  const processPages = async (pageImages: { base64: string; mimeType: string }[], pdfBase64?: string, fontProblem = false): Promise<ProcessResult> => {
+  const processPages = async (
+    pageImages: { base64: string; mimeType: string }[],
+    pdfBase64?: string,
+    fontProblem = false,
+    preExtracted?: MergedInvoice,
+  ): Promise<ProcessResult> => {
     // If we've seen this vendor before via GSTIN, pass its learned layout hints (Q4)
     // — we don't know the vendor's GSTIN until after extraction, so do a cheap first
     // pass with no hint, then re-run only if a known vendor is found AND has hints
     // saved. For the MVP we keep it simple: extract first, look up vendor after.
     const usage = newUsageCollector();
-    let merged: Awaited<ReturnType<typeof extractMultiPageInvoice>>;
-    try {
-      merged = await extractMultiPageInvoice(pageImages, undefined, usage);
-    } catch (e) {
-      await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: false, errorNote: String(e) });
-      throw e;
+    let merged: MergedInvoice;
+    if (preExtracted) {
+      // Read directly from a spreadsheet (no AI call), so there is nothing to log for usage.
+      merged = preExtracted;
+    } else {
+      try {
+        merged = await extractMultiPageInvoice(pageImages, undefined, usage);
+      } catch (e) {
+        await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: false, errorNote: String(e) });
+        throw e;
+      }
+      await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: true });
     }
-    await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: true });
 
     // Fallback: if the page picture gave neither an invoice number nor a total (e.g. the PDF's
     // fonts are broken so the picture is blank), send the PDF file itself to Gemini. Invoices
     // that already read correctly never reach this step.
     const positiveTotal = (v: unknown) => Number(String(v ?? '').replace(/,/g, '')) > 0;
     const unreadable = !merged.invoiceNumber?.trim() || !positiveTotal(merged.totalAmount);
-    if (unreadable && pdfBase64) {
+    if (unreadable && pdfBase64 && !preExtracted) {
       const fbUsage = newUsageCollector();
       try {
         const retry = await extractMultiPageInvoice([{ base64: pdfBase64, mimeType: 'application/pdf' }], undefined, fbUsage, true);
@@ -265,7 +278,7 @@ export async function POST(req: NextRequest) {
     // invoice is exported (they're deleted on export). Replaces any from an earlier upload.
     try {
       await prisma.invoicePage.deleteMany({ where: { invoiceId: invoice.id } });
-      await prisma.invoicePage.createMany({
+      if (pageImages.length > 0) await prisma.invoicePage.createMany({
         data: pageImages.map((img, i) => ({
           invoiceId: invoice.id,
           pageNumber: i + 1,
@@ -286,6 +299,49 @@ export async function POST(req: NextRequest) {
 
     return { invoice, requiresApproval: client!.requiresApproval };
   };
+
+  // Excel invoices (one sheet per invoice) are read directly, with no AI call.
+  if (files.length === 1 && files[0].mimeType === XLSX_MIME) {
+    let parsed: MergedInvoice[] | null = null;
+    try {
+      parsed = await parseNemaWorkbook(Buffer.from(files[0].base64, 'base64'));
+    } catch (e) {
+      console.error('[extract] excel read failed', e);
+    }
+    if (!parsed) {
+      return NextResponse.json(
+        { error: 'This Excel layout is not recognised. Save the invoice as a PDF and upload that instead.' },
+        { status: 400 },
+      );
+    }
+    const saved: unknown[] = [];
+    const skipped: { pages: string; reason: string }[] = [];
+    let requiresApproval = client.requiresApproval;
+    for (const inv of parsed) {
+      try {
+        const result = await processPages([], undefined, false, inv);
+        if ('response' in result) {
+          const data = await result.response.json();
+          skipped.push({
+            pages: `sheet ${inv.invoiceNumber}`,
+            reason: data.duplicate
+              ? `invoice ${data.existing?.invoiceNumber} is already on file and was not replaced`
+              : (data.error ?? 'not saved'),
+          });
+        } else {
+          saved.push(result.invoice);
+          requiresApproval = result.requiresApproval;
+        }
+      } catch (e) {
+        console.error('[extract] excel invoice failed', e);
+        skipped.push({ pages: `sheet ${inv.invoiceNumber}`, reason: 'save failed' });
+      }
+    }
+    if (saved.length === 0) {
+      return NextResponse.json({ error: 'No invoice in this Excel file could be saved', skipped }, { status: 409 });
+    }
+    return NextResponse.json({ invoice: saved[0], invoices: saved, requiresApproval, split: true, skipped });
+  }
 
   try {
     let fontProblem = false;

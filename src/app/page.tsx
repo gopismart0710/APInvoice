@@ -86,6 +86,7 @@ function fmtDate(iso: string | null | undefined): string {
   return iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 }
 
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 // Payment reminder shows this many days before the period ends.
 const REMINDER_DAYS = 15;
 
@@ -282,9 +283,9 @@ export default function Home() {
   const handleFiles = async (fileList: File[]) => {
     if (!clientId) { setUploadError('No client selected'); return; }
     if (fileList.length === 0) return;
-    const pdfCount = fileList.filter((f) => f.type === 'application/pdf').length;
+    const pdfCount = fileList.filter((f) => f.type === 'application/pdf' || f.type === XLSX_MIME).length;
     if (pdfCount > 0 && fileList.length > 1) {
-      setUploadError('A PDF already contains its own pages — select it alone, not alongside other files.');
+      setUploadError('A PDF or Excel file already contains its own pages — select it alone, not alongside other files.');
       return;
     }
     const files = await Promise.all(
@@ -584,7 +585,7 @@ export default function Home() {
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/*,application/pdf"
+              accept="image/*,application/pdf,.xlsx"
               onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) handleFiles(files); e.target.value = ''; }}
             />
             {uploading ? (

@@ -167,6 +167,8 @@ async function parseAsync(buffer: Buffer): Promise<MergedInvoice[] | null> {
       shipToAddress: '',
       invoiceLevelDiscount: '',
       printedSubTotal: money(printedSub ?? netSum),
+      printedTotalQty: '',
+      printedItemsTotal: '',
       taxableAmount: money(printedSub ?? netSum),
       cgst: '0.00',
       sgst: '0.00',

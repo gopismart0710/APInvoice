@@ -37,6 +37,8 @@ export interface ExtractedPage {
   shipToAddress: string;   // delivery address, as printed (often identical to bill-to)
   invoiceLevelDiscount: string;  // "" if discount is line-item wise instead
   printedSubTotal: string;       // Sub Total as printed, before tax and discount. "" if not printed
+  printedTotalQty: string;       // total quantity printed for the item table ("Total Qty"). "" if not printed
+  printedItemsTotal: string;     // total of the item amounts printed before GST ("Total Amount"). "" if not printed
   taxableAmount: string;
   cgst: string;
   sgst: string;
@@ -67,6 +69,8 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 - invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). Leave "" if discount is only ever shown per line item instead.
 - printedSubTotal: the Sub Total / Total before tax as printed on the invoice, copied exactly. Leave "" if not printed. Never calculate it.
 - taxableAmount, cgst, sgst, igst, totalAmount: invoice-level totals if printed on this page (often only on the last page), else "".
+- printedTotalQty: the total quantity printed for the item table, e.g. "Total Qty : 127.0" gives "127.0". "" if not printed.
+- printedItemsTotal: the total of the item amounts printed before GST, e.g. "Total Amount Rs/- 68415.44" gives "68415.44". "" if not printed.
 - GST columns (CGST, SGST, IGST) are tax, never a discount. Do not put a GST amount in invoiceLevelDiscount.
 
 LINE ITEMS (every row in the item table on THIS page):
@@ -124,6 +128,8 @@ const RESPONSE_SCHEMA = {
     shipToAddress: { type: Type.STRING },
     invoiceLevelDiscount: { type: Type.STRING },
     printedSubTotal: { type: Type.STRING },
+    printedTotalQty: { type: Type.STRING },
+    printedItemsTotal: { type: Type.STRING },
     taxableAmount: { type: Type.STRING },
     cgst: { type: Type.STRING },
     sgst: { type: Type.STRING },
@@ -343,6 +349,8 @@ export async function extractPage(
     shipToAddress: str(parsed.shipToAddress),
     invoiceLevelDiscount: str(parsed.invoiceLevelDiscount),
     printedSubTotal: str(parsed.printedSubTotal),
+    printedTotalQty: str(parsed.printedTotalQty),
+    printedItemsTotal: str(parsed.printedItemsTotal),
     taxableAmount: str(parsed.taxableAmount),
     cgst: str(parsed.cgst),
     sgst: str(parsed.sgst),
@@ -419,7 +427,7 @@ export async function extractMultiPageInvoice(
       .map((li) => [li.vendorItemCode, li.description, li.qty, li.rate, li.total].map((v) => String(v ?? '').trim()).join('|'))
       .join('\n');
   const seenSignatures = new Set<string>();
-  const rawLineItems = pages.flatMap((p, idx) => {
+  const pageLines = pages.flatMap((p, idx) => {
     const sig = lineSignature(p.lineItems);
     if (sig && seenSignatures.has(sig)) return [];
     if (sig) seenSignatures.add(sig);
@@ -427,6 +435,34 @@ export async function extractMultiPageInvoice(
       .filter((li) => !isSummaryRow(li))
       .map((li) => ({ ...li, pageNumber: idx + 1 }));
   });
+
+  // Some copies are not word-for-word identical (the model reads them slightly differently). Use the
+  // invoice's printed totals instead: a repeated line is dropped only if keeping it would push the
+  // quantity or the item amount past what is printed. Lines that still fit are always kept.
+  const printedQty = num(lastNonEmpty('printedTotalQty'));
+  const printedItems = num(lastNonEmpty('printedItemsTotal'));
+  const kept: (typeof pageLines)[number][] = [];
+  let keptQty = 0;
+  let keptAmount = 0;
+  let repeatsRemoved = 0;
+  for (const li of pageLines) {
+    const lq = num(li.qty);
+    const la = num(li.total);
+    const repeat = kept.some(
+      (k) => k.vendorItemCode.trim() === li.vendorItemCode.trim() && num(k.qty) === lq && num(k.total) === la,
+    );
+    const exceeds =
+      (printedQty > 0 && keptQty + lq > printedQty + 0.001) ||
+      (printedItems > 0 && keptAmount + la > printedItems + 1);
+    if (repeat && exceeds) {
+      repeatsRemoved++;
+      continue;
+    }
+    kept.push(li);
+    keptQty += lq;
+    keptAmount += la;
+  }
+  const rawLineItems = kept;
 
   // Work out taxable and discount per line from the invoice's own printed totals.
   const resolved = resolveLineTaxes(
@@ -466,6 +502,8 @@ export async function extractMultiPageInvoice(
     shipToAddress: firstNonEmpty('shipToAddress'),
     invoiceLevelDiscount: fid.discount,
     printedSubTotal: lastNonEmpty('printedSubTotal'),
+    printedTotalQty: lastNonEmpty('printedTotalQty'),
+    printedItemsTotal: lastNonEmpty('printedItemsTotal'),
     taxableAmount: lastNonEmpty('taxableAmount'),
     cgst: lastNonEmpty('cgst'),
     sgst: lastNonEmpty('sgst'),
@@ -473,7 +511,13 @@ export async function extractMultiPageInvoice(
     totalAmount: lastNonEmpty('totalAmount'),
     lineItems,
     layout: layoutNote,
-    layoutWarnings: [...resolved.warnings, ...fid.warnings],
+    layoutWarnings: [
+      ...resolved.warnings,
+      ...fid.warnings,
+      ...(repeatsRemoved > 0
+        ? [`${repeatsRemoved} repeated line(s) removed: the printed totals show they are extra copies of the same invoice.`]
+        : []),
+    ],
     pageCount: pages.length,
   };
 }

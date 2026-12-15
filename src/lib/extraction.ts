@@ -66,7 +66,7 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 - buyerGstin (recipient's GSTIN — used to cross-check against our own company's GSTIN)
 - billToAddress: the "Bill To" address block, as printed (may be labeled "Billed to", "Invoice to", "Customer Address", etc.)
 - shipToAddress: the "Ship To"/"Delivered To" address block, as printed. Often identical to billToAddress — capture it separately anyway rather than assuming they match.
-- invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). Leave "" if discount is only ever shown per line item instead.
+- invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). A deduction printed in the totals block as "Discount Allowed", "Less: Discount" or "(-) Discount" counts too: give its amount as a positive number (e.g. "(-)10,283.12" gives "10283.12"). Leave "" if discount is only ever shown per line item instead.
 - printedSubTotal: the Sub Total / Total before tax as printed on the invoice, copied exactly. Leave "" if not printed. Never calculate it.
 - taxableAmount, cgst, sgst, igst, totalAmount: invoice-level totals if printed on this page (often only on the last page), else "".
 - printedTotalQty: the total quantity printed for the item table, e.g. "Total Qty : 127.0" gives "127.0". "" if not printed.
@@ -469,8 +469,12 @@ export async function extractMultiPageInvoice(
 
   // Taxable amount: use the printed item total only when the kept lines add up to it. If the printed
   // figure includes GST, the lines will not add up to it and the model's taxable figure is kept.
+  // The printed item total is before any whole-invoice discount, so that discount is taken off it.
   const printedItemsUsable = printedItems > 0 && Math.abs(keptAmount - printedItems) <= 1;
-  const headerTaxable = printedItemsUsable ? printedItems.toFixed(2) : lastNonEmpty('taxableAmount');
+  const invoiceDiscount = num(lastNonEmpty('invoiceLevelDiscount'));
+  const headerTaxable = printedItemsUsable
+    ? (printedItems - invoiceDiscount).toFixed(2)
+    : lastNonEmpty('taxableAmount');
   // Round-off = total - taxable - GST. Anything over Rs 1 is flagged for review.
   const headerTax = ['cgst', 'sgst', 'igst'].reduce((sum, k) => sum + num(lastNonEmpty(k as keyof ExtractedPage)), 0);
   const roundOff = num(lastNonEmpty('totalAmount')) - num(headerTaxable) - headerTax;

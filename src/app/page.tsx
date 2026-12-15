@@ -254,7 +254,8 @@ export default function Home() {
     }
   };
 
-  const submitExtract = async (files: { base64: string; mimeType: string }[], fileName: string, confirmDuplicate = false) => {
+  // Returns null when saved, 'duplicate' when the duplicate prompt is open, or the error message.
+  const submitExtract = async (files: { base64: string; mimeType: string }[], fileName: string, confirmDuplicate = false): Promise<string | null> => {
     setUploading(true);
     setUploadError(null);
     try {
@@ -270,7 +271,7 @@ export default function Home() {
       if (data.duplicate) {
         setPendingUpload({ files, fileName });
         setDuplicateInfo(data.existing);
-        return;
+        return 'duplicate';
       }
       await loadInvoices(clientId);
       setSelected(data.invoice);
@@ -279,8 +280,11 @@ export default function Home() {
         const lines = data.skipped.map((s: { pages: string; reason: string }) => `• ${s.pages}: ${s.reason}`).join('\n');
         alert(`${data.invoices?.length ?? 1} invoice(s) saved from this PDF. Not saved:\n${lines}`);
       }
+      return null;
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Upload failed');
+      const message = err instanceof Error ? err.message : 'Upload failed';
+      setUploadError(message);
+      return message;
     } finally {
       setUploading(false);
     }
@@ -289,16 +293,44 @@ export default function Home() {
   const handleFiles = async (fileList: File[]) => {
     if (!clientId) { setUploadError('No client selected'); return; }
     if (fileList.length === 0) return;
-    const pdfCount = fileList.filter((f) => f.type === 'application/pdf' || f.type === XLSX_MIME).length;
-    if (pdfCount > 0 && fileList.length > 1) {
-      setUploadError('A PDF or Excel file already contains its own pages — select it alone, not alongside other files.');
-      return;
+    // Each PDF or Excel file already holds its own invoice(s), so it is sent alone, one after
+    // another. Images selected together still go as one multi-page invoice, as before.
+    const isPages = (f: File) => f.type === 'application/pdf' || f.type === XLSX_MIME;
+    const jobs: File[][] = fileList.filter(isPages).map((f) => [f]);
+    const images = fileList.filter((f) => !isPages(f));
+    if (images.length > 0) jobs.push(images);
+
+    const saved: string[] = [];
+    const failed: string[] = [];
+    let stoppedAt = -1;
+    for (let i = 0; i < jobs.length; i++) {
+      const job = jobs[i];
+      const label = job.map((f) => f.name).join(', ');
+      const files = await Promise.all(
+        job.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
+      );
+      const result = await submitExtract(files, label);
+      if (result === null) {
+        saved.push(label);
+      } else if (result === 'duplicate') {
+        // The duplicate prompt is open. Stop here so the user can confirm or cancel it first.
+        stoppedAt = i;
+        break;
+      } else {
+        failed.push(`${label}: ${result}`);
+      }
     }
-    const files = await Promise.all(
-      fileList.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
-    );
-    const fileName = fileList.map((f) => f.name).join(', ');
-    await submitExtract(files, fileName);
+
+    if (jobs.length > 1) {
+      const parts: string[] = [`${saved.length} of ${jobs.length} upload(s) saved.`];
+      if (failed.length > 0) parts.push(`Failed:\n${failed.map((x) => `• ${x}`).join('\n')}`);
+      if (stoppedAt >= 0) {
+        const notSaved = jobs.slice(stoppedAt).map((j) => `• ${j.map((f) => f.name).join(', ')}`);
+        parts.push(`Stopped at a duplicate. After you confirm or cancel it, upload these again:\n${notSaved.join('\n')}`);
+      }
+      if (failed.length > 0 || stoppedAt >= 0) setUploadError(parts.join('\n'));
+      else window.alert(parts.join('\n'));
+    }
   };
 
   const confirmDuplicateUpload = async () => {

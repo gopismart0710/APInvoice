@@ -90,6 +90,11 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 // Payment reminder shows this many days before the period ends.
 const REMINDER_DAYS = 15;
 
+/** Yesterday's date (YYYY-MM-DD) in Indian time. */
+function yesterdayIst(): string {
+  return new Date(Date.now() + 5.5 * 3600 * 1000 - 24 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
 function daysLeft(iso: string | null | undefined): number {
   if (!iso) return 0;
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
@@ -126,6 +131,7 @@ export default function Home() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [clientId, setClientId] = useState<string>('');
+  const [draftDate, setDraftDate] = useState<string>(yesterdayIst);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -796,6 +802,17 @@ export default function Home() {
             </div>
           </div>
         )}
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', marginBottom: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 13, color: '#667085' }}>Draft GRPO review for</span>
+          <input type="date" value={draftDate} onChange={(e) => setDraftDate(e.target.value)} />
+          <button
+            className="btn btn-outline btn-sm"
+            onClick={() => window.open(`/api/grpo-drafts?date=${draftDate}${clientId ? `&clientId=${clientId}` : ''}`, '_blank')}
+          >
+            Download drafts (Markdown)
+          </button>
+        </div>
 
         <div className="card" style={{ padding: 0 }}>
           {invoices.length === 0 ? (

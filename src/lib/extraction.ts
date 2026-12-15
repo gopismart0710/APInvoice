@@ -410,11 +410,23 @@ export async function extractMultiPageInvoice(
     !String(li.vendorItemCode ?? '').trim() &&
     !String(li.description ?? '').trim() &&
     num(li.qty) === 0;
-  const rawLineItems = pages.flatMap((p, idx) =>
-    p.lineItems
+  // Some PDFs print the same invoice twice, e.g. an "Original" page and a "Duplicate" page. A page
+  // whose line list is an exact copy of an earlier page's list is that extra copy, so its lines
+  // are skipped. Real pages with different goods never match this.
+  const lineSignature = (lines: ExtractedLineItem[]) =>
+    lines
       .filter((li) => !isSummaryRow(li))
-      .map((li) => ({ ...li, pageNumber: idx + 1 })),
-  );
+      .map((li) => [li.vendorItemCode, li.description, li.qty, li.rate, li.total].map((v) => String(v ?? '').trim()).join('|'))
+      .join('\n');
+  const seenSignatures = new Set<string>();
+  const rawLineItems = pages.flatMap((p, idx) => {
+    const sig = lineSignature(p.lineItems);
+    if (sig && seenSignatures.has(sig)) return [];
+    if (sig) seenSignatures.add(sig);
+    return p.lineItems
+      .filter((li) => !isSummaryRow(li))
+      .map((li) => ({ ...li, pageNumber: idx + 1 }));
+  });
 
   // Work out taxable and discount per line from the invoice's own printed totals.
   const resolved = resolveLineTaxes(

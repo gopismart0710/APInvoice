@@ -414,10 +414,13 @@ export async function extractMultiPageInvoice(
   // invoice: it has an HSN code and tax amounts, but no item code, description or quantity.
   // A real goods line always has at least one of these, so it is kept.
   const num = (v: unknown) => Number(String(v ?? '').replace(/,/g, '')) || 0;
+  // Also drops the "Round Off" row that some invoices print in the item table. Its amount is already
+  // part of the invoice total, so it is not a goods line.
   const isSummaryRow = (li: ExtractedLineItem) =>
-    !String(li.vendorItemCode ?? '').trim() &&
-    !String(li.description ?? '').trim() &&
-    num(li.qty) === 0;
+    (!String(li.vendorItemCode ?? '').trim() &&
+      !String(li.description ?? '').trim() &&
+      num(li.qty) === 0) ||
+    (/^round[\s-]*off\b/i.test(String(li.description ?? '').trim()) && num(li.qty) === 0);
   // Some PDFs print the same invoice twice, e.g. an "Original" page and a "Duplicate" page. A page
   // whose line list is an exact copy of an earlier page's list is that extra copy, so its lines
   // are skipped. Real pages with different goods never match this.

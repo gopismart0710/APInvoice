@@ -855,6 +855,13 @@ export default function Home() {
                       )}
                     </td>
                     <td style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        className="btn btn-outline btn-sm"
+                        title="Draft GRPO payload as a JSON file. Nothing is sent to the ERP."
+                        onClick={(e) => { e.stopPropagation(); window.open(`/api/invoices/${inv.id}/grpo-draft`, '_blank'); }}
+                      >
+                        Draft JSON
+                      </button>
                       {(inv.status === 'APPROVED' || inv.status === 'EXPORTED') && (
                         <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); exportExcel(inv.id); }}>
                           Download Excel

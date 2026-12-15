@@ -712,7 +712,7 @@ export default function Home() {
                   type="search"
                   value={itemQuery}
                   onChange={(e) => setItemQuery(e.target.value)}
-                  placeholder="Type item code or description…"
+                  placeholder="Item code, description or vendor code. Several words: all must match"
                   style={{ flex: 1, minWidth: 240 }}
                 />
                 <div style={{ display: 'flex', border: '1px solid #d0d5dd', borderRadius: 8, overflow: 'hidden' }}>

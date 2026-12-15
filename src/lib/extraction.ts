@@ -402,13 +402,14 @@ export async function extractMultiPageInvoice(
     return '';
   };
 
-  // Drop rows that are not goods lines. Typically the HSN-wise tax summary printed at the foot of
-  // an invoice: it carries only an HSN code and zero amounts, with no item code or description.
+  // Drop rows that are not goods lines. Typically the HSN-wise tax analysis printed at the end of an
+  // invoice: it has an HSN code and tax amounts, but no item code, description or quantity.
+  // A real goods line always has at least one of these, so it is kept.
   const num = (v: unknown) => Number(String(v ?? '').replace(/,/g, '')) || 0;
   const isSummaryRow = (li: ExtractedLineItem) =>
     !String(li.vendorItemCode ?? '').trim() &&
     !String(li.description ?? '').trim() &&
-    [li.qty, li.rate, li.taxable, li.total].every((v) => num(v) === 0);
+    num(li.qty) === 0;
   const rawLineItems = pages.flatMap((p, idx) =>
     p.lineItems
       .filter((li) => !isSummaryRow(li))

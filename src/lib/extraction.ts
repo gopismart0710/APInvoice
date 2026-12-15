@@ -464,10 +464,22 @@ export async function extractMultiPageInvoice(
   }
   const rawLineItems = kept;
 
+  // Taxable amount: use the printed item total only when the kept lines add up to it. If the printed
+  // figure includes GST, the lines will not add up to it and the model's taxable figure is kept.
+  const printedItemsUsable = printedItems > 0 && Math.abs(keptAmount - printedItems) <= 1;
+  const headerTaxable = printedItemsUsable ? printedItems.toFixed(2) : lastNonEmpty('taxableAmount');
+  // Round-off = total - taxable - GST. Anything over Rs 1 is flagged for review.
+  const headerTax = ['cgst', 'sgst', 'igst'].reduce((sum, k) => sum + num(lastNonEmpty(k as keyof ExtractedPage)), 0);
+  const roundOff = num(lastNonEmpty('totalAmount')) - num(headerTaxable) - headerTax;
+  const roundOffWarnings =
+    num(lastNonEmpty('totalAmount')) > 0 && num(headerTaxable) > 0 && Math.abs(roundOff) > 1
+      ? [`Round-off works out to ${roundOff.toFixed(2)} (should be within Rs 1). Check the taxable amount and the line items.`]
+      : [];
+
   // Work out taxable and discount per line from the invoice's own printed totals.
   const resolved = resolveLineTaxes(
     {
-      taxableAmount: lastNonEmpty('taxableAmount'),
+      taxableAmount: headerTaxable,
       cgst: lastNonEmpty('cgst'),
       sgst: lastNonEmpty('sgst'),
       igst: lastNonEmpty('igst'),
@@ -488,7 +500,7 @@ export async function extractMultiPageInvoice(
   const fid = checkInvoiceDiscount({
     discount: lastNonEmpty('invoiceLevelDiscount'),
     printedSubTotal: lastNonEmpty('printedSubTotal'),
-    taxable: lastNonEmpty('taxableAmount'),
+    taxable: headerTaxable,
   });
 
   return {
@@ -504,7 +516,7 @@ export async function extractMultiPageInvoice(
     printedSubTotal: lastNonEmpty('printedSubTotal'),
     printedTotalQty: lastNonEmpty('printedTotalQty'),
     printedItemsTotal: lastNonEmpty('printedItemsTotal'),
-    taxableAmount: lastNonEmpty('taxableAmount'),
+    taxableAmount: headerTaxable,
     cgst: lastNonEmpty('cgst'),
     sgst: lastNonEmpty('sgst'),
     igst: lastNonEmpty('igst'),
@@ -514,6 +526,7 @@ export async function extractMultiPageInvoice(
     layoutWarnings: [
       ...resolved.warnings,
       ...fid.warnings,
+      ...roundOffWarnings,
       ...(repeatsRemoved > 0
         ? [`${repeatsRemoved} repeated line(s) removed: the printed totals show they are extra copies of the same invoice.`]
         : []),

@@ -55,7 +55,7 @@ export interface CheckableInvoice {
   sgst: string | null;
   igst: string | null;
   totalAmount: string | null;
-  lineItems: { taxable: string; total: string; gstRate: string; cgst: string; sgst: string; igst: string }[];
+  lineItems: { taxable: string; total: string; gstRate: string; cgst: string; sgst: string; igst: string; matchedInternalCode?: string | null; matchStatus?: string | null }[];
 }
 
 /** Returns human-readable warnings; an empty list means every check passed. */
@@ -76,6 +76,11 @@ export function invoiceWarnings(inv: CheckableInvoice, clientGstin?: string | nu
   if (own && inv.buyerGstin && inv.buyerGstin.trim().toUpperCase() !== own) {
     out.push(`Invoice is billed to GSTIN ${inv.buyerGstin.trim().toUpperCase()}, not your registered GSTIN ${own}.`);
   }
+
+  // 1b. Every line needs an internal item code (the same rule as the draft JSON gate)
+  const ACCEPTED_CODE = ['EXACT', 'RULE_MATCH', 'AUTO_ACCEPTED', 'CONFIRMED'];
+  const noCode = inv.lineItems.filter((li) => !li.matchedInternalCode || !ACCEPTED_CODE.includes(String(li.matchStatus))).length;
+  if (noCode > 0) out.push(`${noCode} line(s) have no internal item code. Pick one with Find item before the draft JSON can be made.`);
 
   // 2. Line items add up to the taxable amount
   // Compare TAXABLE values only. Line totals include GST, so comparing them with the

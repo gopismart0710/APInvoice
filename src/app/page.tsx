@@ -82,6 +82,78 @@ interface SessionUser {
   clientGstin?: string | null;
 }
 
+/** Searches the client's vendor master and sets the vendor on the open invoice. */
+function VendorPicker({ invoiceId, clientId, onDone, onCancel }: {
+  invoiceId: string;
+  clientId: string;
+  onDone: (invoice: any) => void;
+  onCancel: () => void;
+}) {
+  const [vendors, setVendors] = useState<{ id: string; name: string; gstin: string; vendorCode: string | null }[]>([]);
+  const [q, setQ] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(`/api/vendors${clientId ? `?clientId=${encodeURIComponent(clientId)}` : ''}`)
+      .then((r) => r.json())
+      .then((d) => setVendors(d.vendors ?? []))
+      .catch(() => setErr('Could not load vendors'));
+  }, [clientId]);
+
+  const term = q.trim().toLowerCase();
+  const shown = term.length < 2
+    ? []
+    : vendors.filter((v) => `${v.name} ${v.gstin} ${v.vendorCode ?? ''}`.toLowerCase().includes(term)).slice(0, 15);
+
+  const pick = async (vendorId: string) => {
+    setBusy(true);
+    setErr(null);
+    const res = await fetch(`/api/invoices/${invoiceId}/vendor`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vendorId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) {
+      setErr(data.error ?? 'Could not set the vendor');
+      return;
+    }
+    onDone(data.invoice);
+  };
+
+  return (
+    <div style={{ border: '1px solid #d0d5dd', borderRadius: 8, padding: 10 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <input
+          autoFocus
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Vendor name, GSTIN or vendor code (type 2 or more letters)"
+          style={{ flex: 1 }}
+        />
+        <button className="btn btn-sm btn-outline" onClick={onCancel} disabled={busy}>Cancel</button>
+      </div>
+      {err && <div style={{ color: '#b42318', fontSize: 13, marginTop: 6 }}>{err}</div>}
+      {shown.length > 0 && (
+        <div style={{ marginTop: 8, maxHeight: 240, overflowY: 'auto' }}>
+          {shown.map((v) => (
+            <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 4px', borderTop: '1px solid #eaecf0', fontSize: 13 }}>
+              <div>
+                <div style={{ fontWeight: 600 }}>{v.name}</div>
+                <div style={{ color: 'var(--text-muted)' }}>{v.gstin}{v.vendorCode ? ` · ${v.vendorCode}` : ' · no vendor code'}</div>
+              </div>
+              <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => pick(v.id)}>Select</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function fmtDate(iso: string | null | undefined): string {
   return iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 }
@@ -136,6 +208,7 @@ export default function Home() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Invoice | null>(null);
+  const [vendorPickOpen, setVendorPickOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [scanQrUrl, setScanQrUrl] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -1020,6 +1093,25 @@ export default function Home() {
             <div className="detail-grid">
               <div><div className="field-label">Vendor</div><div className="field-value">{selected.vendor?.name ?? '—'}</div></div>
               <div><div className="field-label">Vendor GSTIN</div><div className="field-value">{selected.vendorGstin ?? '—'}</div></div>
+              {selected.status !== 'EXPORTED' && (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  {vendorPickOpen ? (
+                    <VendorPicker
+                      invoiceId={selected.id}
+                      clientId={clientId}
+                      onCancel={() => setVendorPickOpen(false)}
+                      onDone={(inv) => {
+                        setSelected((prev) => (prev ? { ...prev, vendorId: inv.vendorId, vendorGstin: inv.vendorGstin, vendor: inv.vendor } : prev));
+                        setVendorPickOpen(false);
+                      }}
+                    />
+                  ) : (
+                    <button className="btn btn-sm btn-outline" onClick={() => setVendorPickOpen(true)}>
+                      {selected.vendorId ? 'Change vendor' : 'Choose vendor'}
+                    </button>
+                  )}
+                </div>
+              )}
               {selected.vendor && (
                 <div style={{ gridColumn: '1 / -1', fontSize: 13 }}>
                   {selected.vendor.vendorType === 'LOCAL' ? (

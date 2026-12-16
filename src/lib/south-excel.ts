@@ -10,13 +10,11 @@ import type { MergedInvoice } from '@/lib/extraction';
  *  - rate = Rate (before the line discount); discount = Discount_amt
  *  - taxable = Bill Qty x Rate, less Discount_amt
  *  - tax = the Tax column (18%); the document total = Doc Amt, printed once per document
- *  - the file has no vendor name or GSTIN, so the vendor is fixed for this layout
+ *  - the file has no vendor name or GSTIN, so the vendor is left blank and chosen per invoice
  *
  * Returns null when the workbook does not match this layout.
  */
 
-const VENDOR_GSTIN = '33AAICS1871L1Z3';
-const VENDOR_NAME = 'SOUTHERN AUTOMOBILES PVT LTD';
 const BUYER_GSTIN = '33AAEFD2694M1Z7';
 
 const money = (n: number) => (Math.round((n + Number.EPSILON) * 100) / 100).toFixed(2);
@@ -114,8 +112,8 @@ export async function parseSouthWorkbook(buffer: Buffer): Promise<MergedInvoice[
       invoiceNumber: docNo,
       invoiceDate,
       poNumber: '',
-      vendorGstin: VENDOR_GSTIN,
-      vendorName: VENDOR_NAME,
+      vendorGstin: '',
+      vendorName: '',
       buyerGstin: BUYER_GSTIN,
       billToAddress: '',
       shipToAddress: '',

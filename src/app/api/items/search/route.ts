@@ -27,7 +27,8 @@ async function erpItemInfo(erp: ErpConnection, clientId: string, itemCode: strin
   } catch {
     info = null; // the ERP did not answer: show the item without make and vehicle
   }
-  erpCache.set(key, { at: Date.now(), info });
+  // Only a successful answer is cached. A failed call is retried next time, so the ERP's return is seen at once.
+  if (info) erpCache.set(key, { at: Date.now(), info });
   return info;
 }
 

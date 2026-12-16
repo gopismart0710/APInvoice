@@ -522,16 +522,32 @@ export default function Home() {
     setItemModal({ invoiceId, lineId: li.id, printedCode: li.vendorItemCode || '', description: li.description || '' });
   };
   const closeItemModal = () => setItemModal(null);
-  const [grpoModal, setGrpoModal] = useState<{ invoiceNumber: string; check: any | null; error: string | null } | null>(null);
+  const [grpoModal, setGrpoModal] = useState<{ invoiceId: string; invoiceNumber: string; check: any | null; error: string | null; pushing?: boolean; result?: any } | null>(null);
   const openGrpo = async (inv: Invoice) => {
-    setGrpoModal({ invoiceNumber: inv.invoiceNumber, check: null, error: null });
+    setGrpoModal({ invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, check: null, error: null });
     try {
       const res = await fetch(`/api/invoices/${inv.id}/grpo`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Check failed');
-      setGrpoModal({ invoiceNumber: inv.invoiceNumber, check: data, error: null });
+      setGrpoModal({ invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, check: data, error: null });
     } catch (e: any) {
-      setGrpoModal({ invoiceNumber: inv.invoiceNumber, check: null, error: e?.message || 'Check failed' });
+      setGrpoModal({ invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, check: null, error: e?.message || 'Check failed' });
+    }
+  };
+  const pushGrpo = async () => {
+    if (!grpoModal) return;
+    setGrpoModal({ ...grpoModal, pushing: true, error: null });
+    try {
+      const res = await fetch(`/api/invoices/${grpoModal.invoiceId}/grpo`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const points = Array.isArray(data.openPoints) && data.openPoints.length ? ` ${data.openPoints.join('; ')}` : '';
+        setGrpoModal((m) => (m ? { ...m, pushing: false, error: `${data.error || 'Push failed'}${points}` } : m));
+        return;
+      }
+      setGrpoModal((m) => (m ? { ...m, pushing: false, result: data } : m));
+    } catch (e: any) {
+      setGrpoModal((m) => (m ? { ...m, pushing: false, error: 'Could not reach the server. Check in SAP before trying again.' } : m));
     }
   };
   const chooseItem = (it: { internalCode: string; internalDesc: string }) => {
@@ -798,7 +814,15 @@ export default function Home() {
                 </>
               )}
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18 }}>
-                <button className="btn btn-primary" disabled title="Waiting for the ERP draft GRPO API spec">Push to ERP (not connected yet)</button>
+                {grpoModal.result ? (
+                  <div style={{ color: '#067647', fontWeight: 600 }}>
+                    Draft created in SAP. DocNum {grpoModal.result.docNum}
+                  </div>
+                ) : (
+                  <button className="btn btn-primary" disabled={!grpoModal.check || !!grpoModal.pushing} onClick={pushGrpo}>
+                    {grpoModal.pushing ? 'Sending to SAP…' : 'Push to SAP as draft GRPO'}
+                  </button>
+                )}
                 <button className="btn btn-outline" onClick={() => setGrpoModal(null)}>Close</button>
               </div>
             </div>

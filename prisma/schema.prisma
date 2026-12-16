@@ -231,6 +231,9 @@ model Invoice {
   approvedBy        String?
   approvedAt        DateTime?
   exportedAt        DateTime?                             // first time the invoice was exported (Excel download or ERP push)
+  grpoDocEntry      Int?                                  // SAP draft GRPO DocEntry, once pushed
+  grpoDocNum        String?                               // SAP draft GRPO DocNum, once pushed
+  grpoPushedAt      DateTime?                             // when the draft was pushed (blocks a second push)
   pdfFontWarning    Boolean @default(false)              // the PDF's fonts are broken or missing, so the page picture may be blank
 
   sourceFileUrl     String?                              // scanned copy, for approval side-by-side view

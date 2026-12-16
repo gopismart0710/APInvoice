@@ -1101,7 +1101,10 @@ export default function Home() {
                       clientId={clientId}
                       onCancel={() => setVendorPickOpen(false)}
                       onDone={(inv) => {
-                        setSelected((prev) => (prev ? { ...prev, vendorId: inv.vendorId, vendorGstin: inv.vendorGstin, vendor: inv.vendor } : prev));
+                        const fields = { vendorId: inv.vendorId, vendorGstin: inv.vendorGstin, vendor: inv.vendor };
+                        setSelected((prev) => (prev ? { ...prev, ...fields } : prev));
+                        // Keep the invoice list in step, so reopening the invoice shows the vendor too.
+                        setInvoices((list) => list.map((x) => (x.id === inv.id ? { ...x, ...fields } : x)));
                         setVendorPickOpen(false);
                       }}
                     />

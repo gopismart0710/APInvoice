@@ -196,6 +196,22 @@ export default function AdminPage() {
     setSavingClientId(null);
   };
 
+  const extendTrial = async (id: string, days: number) => {
+    setSavingClientId(id);
+    setError(null);
+    const res = await fetch(`/api/clients/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ extendTrialDays: days }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error ?? 'Update failed');
+    }
+    await load();
+    setSavingClientId(null);
+  };
+
   const recordManualPayment = async (clientId: string) => {
     if (!manualPayment.amountRupees || Number(manualPayment.amountRupees) <= 0) {
       setError('Enter the amount received (in rupees) first');
@@ -694,6 +710,11 @@ export default function AdminPage() {
                             <button className="btn btn-outline btn-sm" disabled={savingClientId === selectedClient.id} onClick={() => extendClient(selectedClient.id, 30)}>
                               +30 days
                             </button>
+                            {selectedClient.status === 'TRIAL' && (
+                              <button className="btn btn-outline btn-sm" disabled={savingClientId === selectedClient.id} onClick={() => extendTrial(selectedClient.id, 7)}>
+                                +7 days trial
+                              </button>
+                            )}
                           </div>
                         </LabeledRow>
 

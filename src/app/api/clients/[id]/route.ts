@@ -49,6 +49,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     data.currentPeriodEnd = new Date(base.getTime() + body.extendDays * 24 * 60 * 60 * 1000);
   }
 
+  // Extend the free trial (SUPER_ADMIN). Adds days to the trial end; a client already past the
+  // trial keeps its status, so this is for clients still on TRIAL.
+  if (body.extendTrialDays && typeof body.extendTrialDays === 'number' && body.extendTrialDays > 0 && body.extendTrialDays <= 90) {
+    const current = await prisma.client.findUnique({ where: { id: params.id } });
+    if (!current) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+    if (current.status !== 'TRIAL') {
+      return NextResponse.json({ error: 'Trial can only be extended for a client still on the trial.' }, { status: 409 });
+    }
+    const base = current.trialEndsAt && current.trialEndsAt > new Date() ? current.trialEndsAt : new Date();
+    data.trialEndsAt = new Date(base.getTime() + body.extendTrialDays * 24 * 60 * 60 * 1000);
+  }
+
   // ERP connection for this client. The key is encrypted before it is saved and is never returned.
   if (body.erpBaseUrl !== undefined || body.erpHeader !== undefined || body.erpKey !== undefined) {
     const current = await prisma.client.findUnique({ where: { id: params.id } });

@@ -95,5 +95,9 @@ export function buildDraft(inv: InvoiceForDraft, lines: LineForDraft[]) {
     ...check.headerErrors,
     ...check.lines.flatMap((l) => l.errors.map((e: string) => `line ${l.lineNo}: ${e}`)),
   ];
-  return { payload, issues, ok: check.ok && !!inv.vendor?.vendorCode };
+  // Only these block the JSON: the vendor (code and GSTIN) and an internal part number on every line.
+  // Other open points are still listed, but do not stop the JSON.
+  const BLOCKING = ['Vendor has no ERP vendor code', 'Vendor GSTIN is missing', 'Item code is not confirmed'];
+  const blocking = issues.filter((i) => BLOCKING.some((b) => i.includes(b)));
+  return { payload, issues, ok: blocking.length === 0 };
 }

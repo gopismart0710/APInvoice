@@ -6,6 +6,7 @@ import { extractMultiPageInvoice, newUsageCollector, PROVIDER, type MergedInvoic
 import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImagesWithReport, singleImagePage } from '@/lib/pdf';
 import { parseNemaWorkbook } from '@/lib/nema-excel';
+import { parseSouthWorkbook } from '@/lib/south-excel';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 import { effectivePartNoRule } from '@/lib/partNo';
@@ -304,7 +305,8 @@ export async function POST(req: NextRequest) {
   if (files.length === 1 && files[0].mimeType === XLSX_MIME) {
     let parsed: MergedInvoice[] | null = null;
     try {
-      parsed = await parseNemaWorkbook(Buffer.from(files[0].base64, 'base64'));
+      const xlsxBuffer = Buffer.from(files[0].base64, 'base64');
+      parsed = (await parseNemaWorkbook(xlsxBuffer)) ?? (await parseSouthWorkbook(xlsxBuffer));
     } catch (e) {
       console.error('[extract] excel read failed', e);
     }

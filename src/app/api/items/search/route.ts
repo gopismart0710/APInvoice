@@ -1,6 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { getClientErp, type ErpConnection } from '@/lib/erp-config';
+
+/** Make and vehicle come from the ERP item master (OMRC / OITM). Cached for 10 minutes per item. */
+const erpCache = new Map<string, { at: number; info: { make: string | null; vehicle: string | null } | null }>();
+const CACHE_MS = 10 * 60 * 1000;
+
+async function erpItemInfo(erp: ErpConnection, clientId: string, itemCode: string) {
+  const key = `${clientId}|${itemCode}`;
+  const hit = erpCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.info;
+  let info: { make: string | null; vehicle: string | null } | null = null;
+  try {
+    const res = await fetch(`${erp.baseUrl}/api/items/search?q=${encodeURIComponent(itemCode)}`, {
+      headers: { accept: 'application/json', [erp.header]: erp.key },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const data: any = await res.json();
+      const rows: any[] = Array.isArray(data) ? data : data?.rows ?? data?.items ?? [];
+      const row = rows.find((r) => String(r.itemCode ?? '').trim() === itemCode);
+      if (row) info = { make: row.make ? String(row.make) : null, vehicle: row.vehicle ? String(row.vehicle) : null };
+    }
+  } catch {
+    info = null; // the ERP did not answer: show the item without make and vehicle
+  }
+  erpCache.set(key, { at: Date.now(), info });
+  return info;
+}
 
 /**
  * GET /api/items/search?invoiceId=...&q=...
@@ -47,13 +76,34 @@ export async function GET(req: NextRequest) {
   });
 
   // One entry per internal item (the master can hold several vendor codes for the same item).
+  // Part no. = the printed part numbers that this client's vendors use for the item.
+  const partsByItem = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!partsByItem.has(r.internalCode)) partsByItem.set(r.internalCode, new Set());
+    if (r.matchAttribute) partsByItem.get(r.internalCode)!.add(r.matchAttribute);
+  }
   const seen = new Set<string>();
-  const items: { internalCode: string; internalDesc: string }[] = [];
+  const items: { internalCode: string; internalDesc: string; partNos: string[]; make: string | null; vehicle: string | null }[] = [];
   for (const r of rows) {
     if (seen.has(r.internalCode)) continue;
     seen.add(r.internalCode);
-    items.push({ internalCode: r.internalCode, internalDesc: r.internalDesc });
+    items.push({
+      internalCode: r.internalCode,
+      internalDesc: r.internalDesc,
+      partNos: [...(partsByItem.get(r.internalCode) ?? [])],
+      make: null,
+      vehicle: null,
+    });
     if (items.length >= 25) break;
+  }
+
+  // Add make and vehicle from the ERP, if the ERP connection is set up.
+  const erp = await getClientErp(invoice.clientId);
+  if (erp && items.length > 0) {
+    await Promise.all(items.map(async (it) => {
+      const info = await erpItemInfo(erp, invoice.clientId, it.internalCode);
+      if (info) { it.make = info.make; it.vehicle = info.vehicle; }
+    }));
   }
   return NextResponse.json({ items });
 }

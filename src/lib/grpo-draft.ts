@@ -47,6 +47,7 @@ export function buildDraft(inv: InvoiceForDraft, lines: LineForDraft[]) {
       invoiceNumber: inv.invoiceNumber,
       invoiceDate: inv.invoiceDate,
       vendorCode: inv.vendor?.vendorCode ?? null,
+      vendorGstin: inv.vendorGstin ?? null,
       invoiceLevelDiscount: inv.invoiceLevelDiscount,
       totalAmount: inv.totalAmount,
       cgst: inv.cgst,

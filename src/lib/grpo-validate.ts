@@ -20,6 +20,7 @@ export type GrpoInvoice = {
   invoiceNumber: string;
   invoiceDate: string | null;
   vendorCode: string | null;
+  vendorGstin: string | null;
   invoiceLevelDiscount: string | null;
   totalAmount: string | null;
   cgst: string | null;
@@ -48,6 +49,7 @@ const toNum = (v: string | null | undefined) => {
 export function validateForGrpo(inv: GrpoInvoice, lines: GrpoLine[]): GrpoCheck {
   const headerErrors: string[] = [];
   if (isBlank(inv.vendorCode)) headerErrors.push('Vendor has no ERP vendor code');
+  if (isBlank(inv.vendorGstin)) headerErrors.push('Vendor GSTIN is missing');
   if (isBlank(inv.invoiceNumber)) headerErrors.push('Vendor invoice number is missing');
   if (isBlank(inv.invoiceDate)) headerErrors.push('Invoice date is missing');
   const total = toNum(inv.totalAmount);

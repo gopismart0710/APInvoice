@@ -24,6 +24,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       invoiceNumber: invoice.invoiceNumber,
       invoiceDate: invoice.invoiceDate,
       vendorCode: invoice.vendor?.vendorCode ?? null,
+      vendorGstin: invoice.vendorGstin ?? null,
       invoiceLevelDiscount: invoice.invoiceLevelDiscount,
       totalAmount: invoice.totalAmount,
       cgst: invoice.cgst,

@@ -61,6 +61,11 @@ export async function GET(req: NextRequest) {
       for (const i of issues) out.push(`- ${i}`);
     }
     out.push('');
+    if (!ok) {
+      out.push('JSON not generated. Fix the open points above, then download again.');
+      out.push('');
+      continue;
+    }
     out.push('```json');
     out.push(JSON.stringify(payload, null, 2));
     out.push('```');

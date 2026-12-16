@@ -34,7 +34,14 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     description: l.description,
   })));
 
-  const body = JSON.stringify({ status: ok ? 'ready to push' : 'not ready', openPoints: issues, draft: payload }, null, 2);
+  // No JSON until every check passes (vendor code, vendor GSTIN, internal part number on every line, etc.).
+  if (!ok) {
+    return NextResponse.json(
+      { error: 'Draft not ready. The JSON is not generated until the open points are fixed.', openPoints: issues },
+      { status: 409 },
+    );
+  }
+  const body = JSON.stringify({ status: 'ready to push', openPoints: [], draft: payload }, null, 2);
   const safeName = invoice.invoiceNumber.replace(/[^A-Za-z0-9._-]+/g, '_');
   return new Response(body, {
     headers: {

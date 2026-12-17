@@ -1,4 +1,5 @@
 import { validateForGrpo, type GrpoLine } from '@/lib/grpo-validate';
+import { isChargeLine } from '@/lib/charge-line';
 
 /**
  * Builds the draft GRPO payload for one invoice, in the shape proposed to the ERP team.
@@ -41,7 +42,10 @@ type InvoiceForDraft = {
 
 type LineForDraft = GrpoLine & { description: string | null; discount: string | null };
 
-export function buildDraft(inv: InvoiceForDraft, lines: LineForDraft[]) {
+export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
+  // Packing, forwarding and freight rows are charges, not items: they stay out of the item lines.
+  const charges = allLines.filter((l) => isChargeLine(l));
+  const lines = allLines.filter((l) => !isChargeLine(l));
   const check = validateForGrpo(
     {
       invoiceNumber: inv.invoiceNumber,
@@ -99,6 +103,9 @@ export function buildDraft(inv: InvoiceForDraft, lines: LineForDraft[]) {
   // Only these block the JSON: the vendor (code and GSTIN) and an internal part number on every line.
   // Other open points are still listed, but do not stop the JSON.
   const BLOCKING = ['Vendor has no ERP vendor code', 'Vendor GSTIN is missing', 'Item code is not confirmed'];
+  for (const c of charges) {
+    issues.push(`charge line ${c.lineNo} (${c.description ?? 'charge'}, total ${c.total ?? '—'} incl. GST) is not in the draft lines; book it in SAP as a separate charge`);
+  }
   const blocking = issues.filter((i) => BLOCKING.some((b) => i.includes(b)));
   return { payload, issues, ok: blocking.length === 0 };
 }

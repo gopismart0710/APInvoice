@@ -1,3 +1,4 @@
+import { isChargeLine } from './charge-line';
 // Arithmetic and GST sanity checks on an extracted invoice. Pure functions — safe to run
 // in the browser and on the server. Every result is a WARNING for a human reviewer, never
 // an automatic rejection: freight, cess, TCS, mixed rates or delivery-state rules can make a
@@ -55,7 +56,7 @@ export interface CheckableInvoice {
   sgst: string | null;
   igst: string | null;
   totalAmount: string | null;
-  lineItems: { taxable: string; total: string; gstRate: string; cgst: string; sgst: string; igst: string; matchedInternalCode?: string | null; matchStatus?: string | null }[];
+  lineItems: { taxable: string; total: string; gstRate: string; cgst: string; sgst: string; igst: string; matchedInternalCode?: string | null; matchStatus?: string | null; description?: string | null; qty?: string | number | null }[];
 }
 
 /** Returns human-readable warnings; an empty list means every check passed. */
@@ -79,7 +80,7 @@ export function invoiceWarnings(inv: CheckableInvoice, clientGstin?: string | nu
 
   // 1b. Every line needs an internal item code (the same rule as the draft JSON gate)
   const ACCEPTED_CODE = ['EXACT', 'RULE_MATCH', 'AUTO_ACCEPTED', 'CONFIRMED'];
-  const noCode = inv.lineItems.filter((li) => !li.matchedInternalCode || !ACCEPTED_CODE.includes(String(li.matchStatus))).length;
+  const noCode = inv.lineItems.filter((li) => !isChargeLine(li) && (!li.matchedInternalCode || !ACCEPTED_CODE.includes(String(li.matchStatus)))).length;
   if (noCode > 0) out.push(`${noCode} line(s) have no internal item code. Pick one with Find item before the draft JSON can be made.`);
 
   // 2. Line items add up to the taxable amount

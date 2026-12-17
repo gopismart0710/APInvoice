@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { Header, Footer } from '@/components/Chrome';
 import { planLabel } from '@/lib/plan-labels';
 import { invoiceWarnings } from '@/lib/gst-checks';
+import { isChargeLine } from '@/lib/charge-line';
 import { SupportWidget } from '@/components/SupportWidget';
 
 interface LineItem {
@@ -1327,8 +1328,9 @@ export default function Home() {
                             </button>
                           </div>
                         )}
-                        {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>not in item master</span>}
-                        {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && (
+                        {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && isChargeLine(li) && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>Charge (not an item) — in totals only</span>}
+                        {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && !isChargeLine(li) && <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>not in item master</span>}
+                        {!isLocal && !li.matched && li.matchStatus === 'UNMATCHED' && !isChargeLine(li) && (
                           <button className="btn btn-outline btn-sm" style={{ marginTop: 4, whiteSpace: 'nowrap' }} onClick={() => openItemModal(selected.id, li)}>
                             Find
                           </button>

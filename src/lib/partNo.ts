@@ -5,12 +5,16 @@ export const PART_RULE_DESCRIPTION_PREFIX = 'DESCRIPTION_PREFIX';
 // The printed item code wraps onto two lines, so it arrives with a space inside (e.g. "2871886001 05").
 // Removing all spaces gives the code the item master stores.
 export const PART_RULE_NO_SPACE = 'NO_SPACE';
+// The first 3 characters of the printed code are the vendor's warehouse prefix (e.g. "006"), not part
+// of the part number. Matching also tries the code without them. Exact match is always tried first.
+export const PART_RULE_DROP_WAREHOUSE = 'DROP_WAREHOUSE_3';
 
 // Vendors (by GSTIN) whose invoices print the part number at the start of the description.
 // Automatic: no staff action. Only invoices from these exact GSTINs are affected.
 export const KNOWN_VENDOR_PART_RULES: Record<string, string> = {
   '33AAEFJ6182A1ZR': PART_RULE_DESCRIPTION_PREFIX, // Jailaxmi Motor, Salem
   '33AAGCJ6429F2ZM': PART_RULE_NO_SPACE,           // Jagadamba Auto Private Limited
+  '33AAACT8593J1ZX': PART_RULE_DROP_WAREHOUSE,     // TVS Smart Mobility Private Limited, Coimbatore
 };
 
 /**

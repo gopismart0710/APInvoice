@@ -1,6 +1,6 @@
 import { suggestItem } from './item-suggest';
 import { prisma } from './prisma';
-import { PART_RULE_DESCRIPTION_PREFIX, PART_RULE_NO_SPACE, descriptionPartCandidates } from './partNo';
+import { PART_RULE_DESCRIPTION_PREFIX, PART_RULE_NO_SPACE, PART_RULE_DROP_WAREHOUSE, descriptionPartCandidates } from './partNo';
 
 /**
  * Exact-match only (Q6 — no fuzzy matching). Matches a vendor's printed item code/part no.
@@ -58,6 +58,26 @@ export async function matchLineItems(
               internalDesc: hit.internalDesc,
               matchStatus: 'RULE_MATCH',
               matchReason: `Spaces removed from printed code: ${compact}`,
+              matchOptions: null as unknown,
+            };
+          }
+        }
+      }
+      // Vendor rule: the first 3 characters are a warehouse prefix. Try the code without them.
+      if (partNoRule === PART_RULE_DROP_WAREHOUSE && code) {
+        const compact = code.replace(/\s+/g, '');
+        const withoutPrefix = compact.slice(3);
+        if (withoutPrefix.length >= 4 && withoutPrefix !== code) {
+          const hit = await prisma.itemMaster.findUnique({
+            where: { clientId_matchAttribute: { clientId, matchAttribute: withoutPrefix } },
+          });
+          if (hit) {
+            return {
+              matched: true,
+              internalCode: hit.internalCode,
+              internalDesc: hit.internalDesc,
+              matchStatus: 'RULE_MATCH',
+              matchReason: `Warehouse prefix ${compact.slice(0, 3)} removed: ${withoutPrefix}`,
               matchOptions: null as unknown,
             };
           }

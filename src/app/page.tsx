@@ -209,6 +209,26 @@ export default function Home() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [vendorPickOpen, setVendorPickOpen] = useState(false);
+  const [itemSyncBusy, setItemSyncBusy] = useState(false);
+  const [itemSyncResult, setItemSyncResult] = useState<{ itemsRead: number; added: number; descriptionsUpdated: number; conflicts: { partNo: string; detail: string }[]; finishedAt: string } | null>(null);
+  const [itemSyncError, setItemSyncError] = useState<string | null>(null);
+  const syncItemsNow = async () => {
+    setItemSyncBusy(true);
+    setItemSyncError(null);
+    try {
+      const res = await fetch('/api/items/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setItemSyncError(data.error || 'Item sync failed'); return; }
+      setItemSyncResult(data);
+      if (data.conflicts?.length) {
+        alert(`Items synced. ${data.conflicts.length} part number(s) need a decision:\n\n` + data.conflicts.slice(0, 15).map((c: { partNo: string; detail: string }) => `${c.partNo}: ${c.detail}`).join('\n'));
+      }
+    } catch {
+      setItemSyncError('Could not reach the server');
+    } finally {
+      setItemSyncBusy(false);
+    }
+  };
   const [dragging, setDragging] = useState(false);
   const [scanQrUrl, setScanQrUrl] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -744,7 +764,17 @@ export default function Home() {
             <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Approved</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.APPROVED ?? 0}</div></div>
             <div><span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Exported</span><div style={{ fontWeight: 700, fontSize: 18 }}>{summary.EXPORTED ?? 0}</div></div>
           </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button className="btn btn-sm btn-outline" disabled={itemSyncBusy} onClick={syncItemsNow} title={itemSyncResult ? `Last sync ${new Date(itemSyncResult.finishedAt).toLocaleString('en-IN')}` : 'Pull the ERP item list now'}>
+              {itemSyncBusy ? 'Syncing items…' : 'Sync items now'}
+            </button>
+            {itemSyncResult && (
+              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Read {itemSyncResult.itemsRead} · added {itemSyncResult.added} · descriptions updated {itemSyncResult.descriptionsUpdated}
+                {itemSyncResult.conflicts.length > 0 ? ` · ${itemSyncResult.conflicts.length} to review` : ''}
+              </span>
+            )}
+            {itemSyncError && <span style={{ fontSize: 12, color: '#b42318' }}>{itemSyncError}</span>}
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="btn-outline btn btn-sm">
               <option value="ALL">All statuses</option>
               <option value="EXTRACTED">Extracted</option>

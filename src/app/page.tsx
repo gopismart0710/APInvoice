@@ -9,6 +9,7 @@ import { invoiceWarnings } from '@/lib/gst-checks';
 import { SupportWidget } from '@/components/SupportWidget';
 
 interface LineItem {
+  erpDesc?: string | null;
   id: string;
   vendorItemCode: string;
   poLineId?: string | null;
@@ -1333,7 +1334,12 @@ export default function Home() {
                           </button>
                         )}
                       </td>
-                      <td>{li.description}</td>
+                      <td>
+                        {li.description}
+                        {li.erpDesc && li.erpDesc.trim() !== (li.description || '').trim() && (
+                          <div style={{ fontSize: 11, color: '#2e6fbf', marginTop: 2 }}>ERP: {li.erpDesc}</div>
+                        )}
+                      </td>
                       <td>{li.hsn}</td>
                       <td>{li.qty}</td>
                       <td>{li.rate}</td>

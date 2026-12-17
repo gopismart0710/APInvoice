@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ invoices: mine, summary: {} }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
-  const invoices = await prisma.invoice.findMany({
+  const found = await prisma.invoice.findMany({
     where: {
       clientId,
       ...(status && status !== 'ALL' ? { status: status as never } : {}),
@@ -53,6 +53,20 @@ export async function GET(req: NextRequest) {
     include: { vendor: true, lineItems: true },
     orderBy: { createdAt: 'desc' },
   });
+
+  // The ERP item description for each matched internal code, shown under the printed description.
+  const codes = [...new Set(found.flatMap((inv) => inv.lineItems.map((li) => li.matchedInternalCode).filter((c): c is string => !!c)))];
+  const masters = codes.length
+    ? await prisma.itemMaster.findMany({ where: { clientId, internalCode: { in: codes } }, select: { internalCode: true, internalDesc: true } })
+    : [];
+  const erpDesc = new Map(masters.map((m) => [m.internalCode, m.internalDesc]));
+  const invoices = found.map((inv) => ({
+    ...inv,
+    lineItems: inv.lineItems.map((li) => ({
+      ...li,
+      erpDesc: li.matchedInternalCode ? erpDesc.get(li.matchedInternalCode) ?? null : null,
+    })),
+  }));
 
   const grouped = await prisma.invoice.groupBy({
     by: ['status'],

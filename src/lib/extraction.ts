@@ -74,6 +74,7 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 - GST columns (CGST, SGST, IGST) are tax, never a discount. Do not put a GST amount in invoiceLevelDiscount.
 
 LINE ITEMS (every row in the item table on THIS page):
+- CHARGE ROWS: packing, forwarding, freight or courier charges printed in the tax area or below the goods rows (often beside OUTPUT CGST/SGST, with an HSN such as 9967xx and an amount) are LINE ITEMS: description = the printed text, qty 0, rate 0, taxable = the printed amount, gstRate = the GST % shown. Never put them into round off. Round off is only the small rounding figure.
 - E-WAY BILL PAGES: some invoices have an e-way bill printed in the same PDF (a page titled "e-Way Bill" with an e-way bill number, "Generated Date", "Valid Upto", "Approx Distance" and its own goods list). That page is NOT part of the invoice. On such a page return lineItems as an empty array [] and leave all header and total fields "", so its goods are never read as invoice lines.
 - lineItems: array of objects:
   - vendorItemCode: part no./SKU/item code exactly as printed (could be labeled "Part No", "Item Code", "SKU", "Cat No" — capture whatever is used)

@@ -124,7 +124,8 @@ export function invoiceWarnings(inv: CheckableInvoice, clientGstin?: string | nu
   }
 
   // 5. GST rate is a normal slab
-  const rateOk = (r: number) => ALLOWED_GST_RATES.some((a) => Math.abs(a - r) <= RATE_TOLERANCE);
+  // A line shown as its CGST or SGST half (e.g. 9%) is fine when the full rate (18%) is a standard slab.
+  const rateOk = (r: number) => ALLOWED_GST_RATES.some((a) => Math.abs(a - r) <= RATE_TOLERANCE || Math.abs(a - 2 * r) <= RATE_TOLERANCE);
   const lineRates = Array.from(new Set(inv.lineItems.map((li) => n(li.gstRate)).filter((r) => r > 0)));
   const badLine = lineRates.filter((r) => !rateOk(r));
   if (badLine.length) {

@@ -36,6 +36,7 @@ interface LineItem {
 interface Invoice {
   id: string;
   invoiceNumber: string;
+  extractedBy?: string | null;
   invoiceDate: string | null;
   buyerGstin?: string | null;
   poNumber: string | null;
@@ -1012,6 +1013,9 @@ export default function Home() {
                   <tr key={inv.id} className="clickable" onClick={() => setSelected(inv)}>
                     <td>
                       {inv.invoiceNumber}
+                      {inv.extractedBy && (
+                        <div style={{ fontSize: 11, color: inv.extractedBy.includes('Claude') ? '#7a3fb0' : '#1a73e8' }}>Read by {inv.extractedBy}</div>
+                      )}
                       {inv.sourceFileName && (
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{inv.sourceFileName}</div>
                       )}
@@ -1070,6 +1074,9 @@ export default function Home() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
                 <h2 style={{ margin: 0 }}>Invoice {selected.invoiceNumber}</h2>
+                {selected.extractedBy && (
+                  <div style={{ fontSize: 11, color: selected.extractedBy.includes('Claude') ? '#7a3fb0' : '#1a73e8' }}>Read by {selected.extractedBy}</div>
+                )}
                 <span className={`badge ${STATUS_CLASS[selected.status]}`}>{STATUS_LABEL[selected.status]}</span>
                 {selected.pageCount > 1 && <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--text-muted)' }}>{selected.pageCount} pages</span>}
                 {selected.sourceFileName && (

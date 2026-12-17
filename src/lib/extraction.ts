@@ -236,13 +236,15 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Running token totals for one invoice extraction, filled in as each page is read. */
 export interface UsageCollector {
+  /** Which engine read each page: 'Claude' or 'Gemini'. */
+  engines: string[];
   calls: number;
   promptTokens: number;
   outputTokens: number;
   thinkingTokens: number;
   totalTokens: number;
 }
-export const newUsageCollector = (): UsageCollector => ({ calls: 0, promptTokens: 0, outputTokens: 0, thinkingTokens: 0, totalTokens: 0 });
+export const newUsageCollector = (): UsageCollector => ({ engines: [], calls: 0, promptTokens: 0, outputTokens: 0, thinkingTokens: 0, totalTokens: 0 });
 
 interface RawUsage { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; totalTokenCount?: number }
 
@@ -300,18 +302,25 @@ export async function extractPage(
 
   let raw = '';
   let done = false;
+  let engine = '';
   if (PROVIDER === 'anthropic' && !forceGemini) {
-    const r = await withRetry(() => callAnthropic(base64Data, mimeType, EXTRACTION_PROMPT(vendorHint)));
-    if (usage) {
-      const inTok = r.usage?.input_tokens ?? 0;
-      const outTok = r.usage?.output_tokens ?? 0;
-      usage.calls += 1;
-      usage.promptTokens += inTok;
-      usage.outputTokens += outTok;
-      usage.totalTokens += inTok + outTok;
+    // If Claude fails (outage, key, timeout) after its retries, the page falls back to Gemini below.
+    try {
+      const r = await withRetry(() => callAnthropic(base64Data, mimeType, EXTRACTION_PROMPT(vendorHint)));
+      if (usage) {
+        const inTok = r.usage?.input_tokens ?? 0;
+        const outTok = r.usage?.output_tokens ?? 0;
+        usage.calls += 1;
+        usage.promptTokens += inTok;
+        usage.outputTokens += outTok;
+        usage.totalTokens += inTok + outTok;
+      }
+      raw = r.text;
+      done = true;
+      engine = 'Claude';
+    } catch (err) {
+      console.error('[extract] Claude read failed, using Gemini for this page:', err instanceof Error ? err.message : err);
     }
-    raw = r.text;
-    done = true;
   }
   if (!done && THINKING_LEVEL) {
     try {
@@ -336,8 +345,9 @@ export async function extractPage(
     recordUsage(usage, (response as unknown as { usageMetadata?: RawUsage }).usageMetadata);
   }
 
+  if (usage) usage.engines.push(engine || 'Gemini');
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) throw new Error('No JSON in Gemini response for page');
+  if (!jsonMatch) throw new Error('No JSON in model response for page');
 
   const parsed = JSON.parse(jsonMatch[0]);
   return {
@@ -574,3 +584,9 @@ export async function classifyPage(
     continuation: parsed.continuation === true,
   };
 }
+
+/** The engine label saved on an invoice: 'Claude', 'Gemini', or 'Claude + Gemini'. */
+export const engineLabel = (engines: string[]): string | null => {
+  const uniq = [...new Set(engines.filter(Boolean))];
+  return uniq.length ? uniq.join(' + ') : null;
+};

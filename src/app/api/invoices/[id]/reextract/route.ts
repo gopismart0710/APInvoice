@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
-import { extractMultiPageInvoice, newUsageCollector } from '@/lib/extraction';
+import { extractMultiPageInvoice, newUsageCollector, engineLabel } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
@@ -112,6 +112,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     const updated = await prisma.invoice.update({
       where: { id: invoice.id },
       data: {
+        extractedBy: engineLabel(usage.engines),
         invoiceNumber,
         vendorId: vendor?.id ?? null,
         invoiceDate: merged.invoiceDate,

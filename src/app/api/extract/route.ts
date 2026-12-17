@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { reconcileInvoice } from '@/lib/digit-reconcile';
 import { prisma } from '@/lib/prisma';
-import { extractMultiPageInvoice, newUsageCollector, PROVIDER, type MergedInvoice } from '@/lib/extraction';
+import { extractMultiPageInvoice, newUsageCollector, engineLabel, PROVIDER, type MergedInvoice } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImagesWithReport, singleImagePage } from '@/lib/pdf';
 import { parseNemaWorkbook } from '@/lib/nema-excel';
@@ -134,6 +134,7 @@ export async function POST(req: NextRequest) {
       const fbUsage = newUsageCollector();
       try {
         const retry = await extractMultiPageInvoice([{ base64: pdfBase64, mimeType: 'application/pdf' }], undefined, fbUsage, true);
+        usage.engines.push(...fbUsage.engines);
         await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: fbUsage, ok: true, errorNote: 'Gemini PDF fallback' });
         console.log('[extract] Gemini PDF fallback result:', JSON.stringify({
           header: { invoiceNumber: retry.invoiceNumber, totalAmount: retry.totalAmount, taxableAmount: retry.taxableAmount, invoiceLevelDiscount: retry.invoiceLevelDiscount, cgst: retry.cgst, sgst: retry.sgst, igst: retry.igst },
@@ -240,6 +241,7 @@ export async function POST(req: NextRequest) {
       pageCount: merged.pageCount,
       reconcileNotes: reconcileNotes ?? Prisma.DbNull,
       pdfFontWarning: fontProblem,
+      extractedBy: engineLabel(usage.engines),
       status: client!.requiresApproval ? ('PENDING_REVIEW' as const) : ('APPROVED' as const),
     };
     const lineItemRows = merged.lineItems.map((li, idx) => ({

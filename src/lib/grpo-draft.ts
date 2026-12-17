@@ -8,6 +8,7 @@ import { isChargeLine } from '@/lib/charge-line';
 
 const VENDOR_PLACEHOLDER = '<SAP vendor code - pending>';
 const ITEM_PLACEHOLDER = '<item code not matched>';
+const CHARGE_PLACEHOLDER = '<charge - ERP to map to an expense account>';
 
 /** DD-MM-YYYY (as printed) to YYYY-MM-DD. Returns the input unchanged if it is not in that form. */
 export function isoDate(d: string | null | undefined): string | null {
@@ -43,7 +44,8 @@ type InvoiceForDraft = {
 type LineForDraft = GrpoLine & { description: string | null; discount: string | null };
 
 export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
-  // Packing, forwarding and freight rows are charges, not items: they stay out of the item lines.
+  // Packing, forwarding and freight rows are charges, not items: they are sent as charge lines (isCharge),
+  // so the draft total still matches the invoice. They are not checked for an item code.
   const charges = allLines.filter((l) => isChargeLine(l));
   const lines = allLines.filter((l) => !isChargeLine(l));
   const check = validateForGrpo(
@@ -79,21 +81,36 @@ export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
     invoiceDate: isoDate(inv.invoiceDate),
     invoiceLevelDiscount: num(inv.invoiceLevelDiscount) ?? 0,
     invoiceTotal: num(inv.totalAmount),
-    lines: lines.map((l) => {
-      const qty = num(l.qty);
-      const rate = num(l.rate);
-      return {
-        lineNo: l.lineNo,
-        itemCode: l.matchedInternalCode ?? ITEM_PLACEHOLDER,
-        vendorItemCode: l.vendorItemCode,
-        description: l.description,
-        qty,
-        discountPercent: discountPercent(qty, rate, num(l.discount)),
-        rate,
-        taxRate: num(l.gstRate),
-        total: num(l.total),
-      };
-    }),
+    lines: [
+      ...lines.map((l) => {
+        const qty = num(l.qty);
+        const rate = num(l.rate);
+        return {
+          lineNo: l.lineNo,
+          itemCode: l.matchedInternalCode ?? ITEM_PLACEHOLDER,
+          vendorItemCode: l.vendorItemCode,
+          description: l.description,
+          qty,
+          discountPercent: discountPercent(qty, rate, num(l.discount)),
+          rate,
+          taxRate: num(l.gstRate),
+          total: num(l.total),
+          isCharge: false,
+        };
+      }),
+      ...charges.map((c) => ({
+        lineNo: c.lineNo,
+        itemCode: CHARGE_PLACEHOLDER,
+        vendorItemCode: null,
+        description: c.description,
+        qty: 0,
+        discountPercent: 0,
+        rate: 0,
+        taxRate: num(c.gstRate),
+        total: num(c.total),
+        isCharge: true,
+      })),
+    ],
   };
 
   const issues = [
@@ -103,9 +120,6 @@ export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
   // Only these block the JSON: the vendor (code and GSTIN) and an internal part number on every line.
   // Other open points are still listed, but do not stop the JSON.
   const BLOCKING = ['Vendor has no ERP vendor code', 'Vendor GSTIN is missing', 'Item code is not confirmed'];
-  for (const c of charges) {
-    issues.push(`charge line ${c.lineNo} (${c.description ?? 'charge'}, total ${c.total ?? '—'} incl. GST) is not in the draft lines; book it in SAP as a separate charge`);
-  }
   const blocking = issues.filter((i) => BLOCKING.some((b) => i.includes(b)));
   return { payload, issues, ok: blocking.length === 0 };
 }

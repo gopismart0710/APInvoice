@@ -235,6 +235,7 @@ export default function Home() {
   const [scanQrUrl, setScanQrUrl] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [warnOnly, setWarnOnly] = useState(false);
+  const [lineNeedsOnly, setLineNeedsOnly] = useState(false);
   const [dateFilter, setDateFilter] = useState<string>(''); // '' = all dates, else YYYY-MM-DD
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [pendingUpload, setPendingUpload] = useState<{ files: { base64: string; mimeType: string }[]; fileName: string } | null>(null);
@@ -1245,7 +1246,12 @@ export default function Home() {
               <div><div className="field-label">Ship To</div><div className="field-value" style={{ fontSize: 13 }}>{selected.shipToAddress || '—'}</div></div>
             </div>
 
-            <h3 style={{ marginBottom: 4, fontSize: 15 }}>Line Items ({selected.lineItems.length})</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <h3 style={{ marginBottom: 4, fontSize: 15 }}>Line Items ({selected.lineItems.length})</h3>
+              <button type="button" className={lineNeedsOnly ? 'btn btn-sm' : 'btn btn-outline btn-sm'} onClick={() => setLineNeedsOnly((v) => !v)}>
+                ⚠ Only lines needing action{lineNeedsOnly ? ' (on)' : ''}
+              </button>
+            </div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
               &quot;Internal Part No&quot; is your own item code. Exact matches show directly. Partial matches show a suggestion; a mismatch or a choice must be confirmed before the invoice can be exported.
             </div>
@@ -1258,7 +1264,10 @@ export default function Home() {
                   </tr>
                 </thead>
                 <tbody>
-                  {selected.lineItems.map((li, idx) => {
+                  {(lineNeedsOnly
+                    ? selected.lineItems.filter((li) => !isChargeLine(li) && (!li.matchedInternalCode || !['EXACT', 'RULE_MATCH', 'AUTO_ACCEPTED', 'CONFIRMED'].includes(String(li.matchStatus))))
+                    : selected.lineItems
+                  ).map((li, idx) => {
                     const isLocal = selected.vendor?.vendorType === 'LOCAL';
                     return (
                     <tr key={li.id}>

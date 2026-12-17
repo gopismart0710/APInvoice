@@ -234,6 +234,7 @@ export default function Home() {
   const [dragging, setDragging] = useState(false);
   const [scanQrUrl, setScanQrUrl] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [warnOnly, setWarnOnly] = useState(false);
   const [dateFilter, setDateFilter] = useState<string>(''); // '' = all dates, else YYYY-MM-DD
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [pendingUpload, setPendingUpload] = useState<{ files: { base64: string; mimeType: string }[]; fileName: string } | null>(null);
@@ -785,6 +786,14 @@ export default function Home() {
               <option value="REJECTED">Rejected</option>
               <option value="EXPORTED">Exported</option>
             </select>
+            <button
+              type="button"
+              className={warnOnly ? 'btn btn-sm' : 'btn btn-outline btn-sm'}
+              onClick={() => setWarnOnly((v) => !v)}
+              title="Show only invoices that have warnings (⚠)"
+            >
+              ⚠ With warnings{warnOnly ? ' (on)' : ''}
+            </button>
             <input
               type="date"
               value={dateFilter}
@@ -998,7 +1007,7 @@ export default function Home() {
                 </tr>
               </thead>
               <tbody>
-                {invoices.map((inv) => (
+                {(warnOnly ? invoices.filter((inv) => inv.status !== 'EXPORTED' && warningsFor(inv).length > 0) : invoices).map((inv) => (
                   <tr key={inv.id} className="clickable" onClick={() => setSelected(inv)}>
                     <td>
                       {inv.invoiceNumber}

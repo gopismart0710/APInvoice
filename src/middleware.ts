@@ -16,6 +16,8 @@ const PUBLIC_PATHS = [
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/sso/trustline',
+  // Opened by a phone scanning the desktop QR code. The one-time token in the link is the login.
+  '/api/capture/pair',
 ];
 // Reachable even by a non-ACTIVE client, so they can pay/renew and log out.
 const BILLING_EXEMPT_PATHS = ['/billing', '/api/billing', '/api/billing/create-order', '/api/billing/verify', '/api/auth/logout', '/api/auth/me'];

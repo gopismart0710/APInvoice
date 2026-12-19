@@ -258,9 +258,18 @@ export default function Home() {
       window.location.href = '/capture';
       return;
     }
-    const target = new URL('/capture', window.location.origin);
-    if (clientId) target.searchParams.set('clientId', clientId);
-    const dataUrl = await QRCode.toDataURL(target.toString(), { width: 320, margin: 1 });
+    // One-time link (valid 5 minutes): scanning it signs the phone in for capture only, no password.
+    const res = await fetch('/api/capture/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clientId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) {
+      alert(data.error || 'Could not make a QR code. Try again.');
+      return;
+    }
+    const dataUrl = await QRCode.toDataURL(data.url, { width: 320, margin: 1 });
     setScanQrUrl(dataUrl);
   };
 

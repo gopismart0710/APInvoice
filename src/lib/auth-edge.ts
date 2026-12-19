@@ -24,11 +24,11 @@ export interface SessionPayload {
   subscriptionOverride?: boolean;
 }
 
-export async function createSessionCookie(payload: SessionPayload): Promise<string> {
+export async function createSessionCookie(payload: SessionPayload, ttl = '30d'): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('30d')
+    .setExpirationTime(ttl)
     .sign(secret);
 }
 

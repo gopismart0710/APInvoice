@@ -482,7 +482,12 @@ export async function extractMultiPageInvoice(
     keptQty += lq;
     keptAmount += la;
   }
-  const rawLineItems = kept;
+  // GRG prints each line's B.D/C % and A.D/C % discount inside its Taxable Value already. Use the printed
+  // taxable as the line total and drop the percentages, so the discount is not taken off a second time.
+  const isGrgLines = !!vendorHint && vendorHint.includes(GRG_GSTIN);
+  const rawLineItems = isGrgLines
+    ? kept.map((li) => ({ ...li, total: li.taxable, discount: '', discountPercent: '', cdPercent: '' }))
+    : kept;
 
   // Taxable amount: use the printed item total only when the kept lines add up to it. If the printed
   // figure includes GST, the lines will not add up to it and the model's taxable figure is kept.

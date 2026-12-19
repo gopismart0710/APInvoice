@@ -15,6 +15,7 @@ export const KNOWN_VENDOR_PART_RULES: Record<string, string> = {
   '33AAEFJ6182A1ZR': PART_RULE_DESCRIPTION_PREFIX, // Jailaxmi Motor, Salem
   '33AAGCJ6429F2ZM': PART_RULE_NO_SPACE,           // Jagadamba Auto Private Limited
   '33AAACT8593J1ZX': PART_RULE_DROP_WAREHOUSE,     // TVS Smart Mobility Private Limited, Coimbatore
+  '33AAEFC3377J1ZG': PART_RULE_NO_SPACE,           // GRG Global Ventures, Coimbatore (Mobis parts)
 };
 
 /**

@@ -598,7 +598,9 @@ export const GRG_HINT = `This invoice is from GRG Global Ventures (seller GSTIN 
 - invoiceNumber: the value printed next to "Invoice No" (for example "S4DAAIJ05468"), letters and digits exactly as printed. Never the "PR ..." reference or the "Sales No".
 - vendorName: GRG GLOBAL VENTURES. vendorGstin: 33AAEFC3377J1ZG, the GSTIN labelled "DLR GSTN NO".
 - buyerGstin: the GSTIN labelled "GSTN NO" beside "Customer Name" (33AAEFD2694M1Z7 on this invoice). Never the seller's GSTIN.
-- invoiceLevelDiscount: "" unless the totals block prints a discount amount. The B.D/C % and A.D/C % columns are per line and already inside the taxable value: never add them up.
+- invoiceLevelDiscount: must be "" for this invoice: its totals block prints no discount. The B.D/C % and A.D/C % columns are per line and already inside the taxable value: never add them up.
+- Line amounts: taxable = the printed "Taxable Value" column of the row. rate = taxable ÷ qty. Never use the MRP column or the "Aft D/C MRP" column as the rate or the taxable amount.
+- Part number: part numbers have no spaces. If a space or a line break splits the printed part number (e.g. "437944N 100"), return it with the spaces removed ("437944N100").
 - The PDF may print ORIGINAL, DUPLICATE, TRIPLICATE and QUADRUPLICATE copies. Read only the ORIGINAL copy.`;
 
 export const engineLabel = (engines: string[]): string | null => {

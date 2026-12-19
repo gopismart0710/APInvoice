@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { reconcileInvoice } from '@/lib/digit-reconcile';
 import { prisma } from '@/lib/prisma';
-import { extractMultiPageInvoice, newUsageCollector, engineLabel, PROVIDER, type MergedInvoice } from '@/lib/extraction';
+import { extractMultiPageInvoice, newUsageCollector, engineLabel, PROVIDER, GRG_GSTIN, GRG_HINT, type MergedInvoice } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImagesWithReport, singleImagePage } from '@/lib/pdf';
 import { firstCopyPageCount, pdfPageTexts } from '@/lib/pdf-text';
@@ -106,6 +106,7 @@ export async function POST(req: NextRequest) {
     pdfBase64?: string,
     fontProblem = false,
     preExtracted?: MergedInvoice,
+    hint?: string,
   ): Promise<ProcessResult> => {
     // If we've seen this vendor before via GSTIN, pass its learned layout hints (Q4)
     // — we don't know the vendor's GSTIN until after extraction, so do a cheap first
@@ -118,7 +119,7 @@ export async function POST(req: NextRequest) {
       merged = preExtracted;
     } else {
       try {
-        merged = await extractMultiPageInvoice(pageImages, undefined, usage);
+        merged = await extractMultiPageInvoice(pageImages, hint, usage);
       } catch (e) {
         await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: false, errorNote: String(e) });
         throw e;
@@ -139,7 +140,7 @@ export async function POST(req: NextRequest) {
         const textUsage = newUsageCollector();
         try {
           const textPages = pageTexts.map((t) => ({ base64: Buffer.from(t).toString('base64'), mimeType: 'text/plain' }));
-          const fromText = await extractMultiPageInvoice(textPages, undefined, textUsage, true);
+          const fromText = await extractMultiPageInvoice(textPages, hint, textUsage, true);
           usage.engines.push(...textUsage.engines);
           await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: textPages.length, usage: textUsage, ok: true, errorNote: 'PDF text layer' });
           if (fromText.invoiceNumber?.trim() && positiveTotal(fromText.totalAmount)) merged = fromText;
@@ -152,7 +153,7 @@ export async function POST(req: NextRequest) {
     if (stillUnreadable && pdfBase64 && !preExtracted) {
       const fbUsage = newUsageCollector();
       try {
-        const retry = await extractMultiPageInvoice([{ base64: pdfBase64, mimeType: 'application/pdf' }], undefined, fbUsage, true);
+        const retry = await extractMultiPageInvoice([{ base64: pdfBase64, mimeType: 'application/pdf' }], hint, fbUsage, true);
         usage.engines.push(...fbUsage.engines);
         await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage: fbUsage, ok: true, errorNote: 'Gemini PDF fallback' });
         console.log('[extract] Gemini PDF fallback result:', JSON.stringify({
@@ -368,6 +369,7 @@ export async function POST(req: NextRequest) {
 
   try {
     let fontProblem = false;
+    let grgHint: string | undefined;
     let pageImages: { base64: string; mimeType: string }[];
     if (pdfCount === 1) {
       const pdfBuf = Buffer.from(files[0].base64, 'base64');
@@ -376,10 +378,13 @@ export async function POST(req: NextRequest) {
       fontProblem = rendered.fontProblem;
       // A PDF may print the invoice as ORIGINAL, DUPLICATE, TRIPLICATE... copies. Read only the first.
       const copyTexts = await pdfPageTexts(pdfBuf);
-      if (copyTexts) {
-        const n = firstCopyPageCount(copyTexts);
+      const isGrg = !!copyTexts && copyTexts.some((t) => t.replace(/\s+/g, '').includes(GRG_GSTIN));
+      if (isGrg) {
+        grgHint = GRG_HINT;
+        // Read only the ORIGINAL copy of a PDF that prints ORIGINAL, DUPLICATE, TRIPLICATE... copies.
+        const n = firstCopyPageCount(copyTexts!);
         if (n < pageImages.length) {
-          console.log(`[extract] PDF has ${pageImages.length} pages in ${Math.round(pageImages.length / n)} copies; reading the first ${n}`);
+          console.log(`[extract] GRG invoice: ${pageImages.length} pages in several copies; reading the first ${n}`);
           pageImages = pageImages.slice(0, n);
         }
       }
@@ -401,7 +406,7 @@ export async function POST(req: NextRequest) {
 
     // One invoice: same response as before.
     if (groups.length <= 1) {
-      const result = await processPages(pageImages, pdfCount === 1 ? files[0].base64 : undefined, fontProblem);
+      const result = await processPages(pageImages, pdfCount === 1 ? files[0].base64 : undefined, fontProblem, undefined, grgHint);
       if ('response' in result) return result.response;
       return NextResponse.json({ invoice: result.invoice, requiresApproval: result.requiresApproval });
     }
@@ -414,7 +419,7 @@ export async function POST(req: NextRequest) {
     for (const group of groups) {
       const label = group.length === 1 ? `page ${group[0] + 1}` : `pages ${group[0] + 1}–${group[group.length - 1] + 1}`;
       try {
-        const result = await processPages(group.map((i) => pageImages[i]), undefined, fontProblem);
+        const result = await processPages(group.map((i) => pageImages[i]), undefined, fontProblem, undefined, grgHint);
         if ('response' in result) {
           const data = await result.response.json();
           skipped.push({

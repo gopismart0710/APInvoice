@@ -61,13 +61,12 @@ ${vendorHint ? `Known vendor layout hints (use these to locate fields faster, bu
 Return ONLY a JSON object with these fields:
 
 HEADER (leave "" if not present on THIS page — continuation pages often omit the header):
-- invoiceNumber: the value printed next to "Invoice No" (keep its letters and digits exactly, e.g. "S4DAAIJ05468"). Never use a "PR ..." reference or the "Sales No" as the invoice number.
-- invoiceDate (DD-MM-YYYY), poNumber
-- vendorGstin (seller's GSTIN), vendorName: the seller is the party named after "Dealer Name" or printed at the top with its own address; its GSTIN is the one labelled "DLR GSTN NO" (it also matches the PAN shown with the dealer). Never take the customer's GSTIN as the seller's.
-- buyerGstin (recipient's GSTIN — used to cross-check against our own company's GSTIN): the customer's GSTIN, the one labelled "GSTN NO" beside "Customer Name" or under "Bill To". Never the seller's GSTIN.
+- invoiceNumber, invoiceDate (DD-MM-YYYY), poNumber
+- vendorGstin (seller's GSTIN), vendorName
+- buyerGstin (recipient's GSTIN — used to cross-check against our own company's GSTIN)
 - billToAddress: the "Bill To" address block, as printed (may be labeled "Billed to", "Invoice to", "Customer Address", etc.)
 - shipToAddress: the "Ship To"/"Delivered To" address block, as printed. Often identical to billToAddress — capture it separately anyway rather than assuming they match.
-- invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). A deduction printed in the totals block as "Discount Allowed", "Less: Discount" or "(-) Discount" counts too: give its amount as a positive number (e.g. "(-)10,283.12" gives "10283.12"). Leave "" if discount is only ever shown per line item instead. Per-line percentage columns (B.D/C %, A.D/C %) and the discounted MRP are already inside each line's taxable value: never add them up here.
+- invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). A deduction printed in the totals block as "Discount Allowed", "Less: Discount" or "(-) Discount" counts too: give its amount as a positive number (e.g. "(-)10,283.12" gives "10283.12"). Leave "" if discount is only ever shown per line item instead.
 - printedSubTotal: the Sub Total / Total before tax as printed on the invoice, copied exactly. Leave "" if not printed. Never calculate it.
 - taxableAmount, cgst, sgst, igst, totalAmount: invoice-level totals if printed on this page (often only on the last page), else "".
 - printedTotalQty: the total quantity printed for the item table, e.g. "Total Qty : 127.0" gives "127.0". "" if not printed.
@@ -592,6 +591,16 @@ export async function classifyPage(
 }
 
 /** The engine label saved on an invoice: 'Claude', 'Gemini', or 'Claude + Gemini'. */
+// Layout rules for invoices from GRG Global Ventures (Mobis parts, seller GSTIN below). They are added
+// to the prompt only when this GSTIN is printed in the PDF, so other vendors are not affected.
+export const GRG_GSTIN = '33AAEFC3377J1ZG';
+export const GRG_HINT = `This invoice is from GRG Global Ventures (seller GSTIN 33AAEFC3377J1ZG, Mobis parts). Apply these rules:
+- invoiceNumber: the value printed next to "Invoice No" (for example "S4DAAIJ05468"), letters and digits exactly as printed. Never the "PR ..." reference or the "Sales No".
+- vendorName: GRG GLOBAL VENTURES. vendorGstin: 33AAEFC3377J1ZG, the GSTIN labelled "DLR GSTN NO".
+- buyerGstin: the GSTIN labelled "GSTN NO" beside "Customer Name" (33AAEFD2694M1Z7 on this invoice). Never the seller's GSTIN.
+- invoiceLevelDiscount: "" unless the totals block prints a discount amount. The B.D/C % and A.D/C % columns are per line and already inside the taxable value: never add them up.
+- The PDF may print ORIGINAL, DUPLICATE, TRIPLICATE and QUADRUPLICATE copies. Read only the ORIGINAL copy.`;
+
 export const engineLabel = (engines: string[]): string | null => {
   const uniq = [...new Set(engines.filter(Boolean))];
   return uniq.length ? uniq.join(' + ') : null;

@@ -295,15 +295,20 @@ export async function extractPage(
   usage?: UsageCollector,
   forceGemini = false,
 ): Promise<ExtractedPage> {
-  const parts = [
-    { inlineData: { mimeType, data: base64Data } },
-    { text: EXTRACTION_PROMPT(vendorHint) },
-  ];
+  // A page sent as text/plain is the PDF's own text layer (the picture of that page was blank).
+  // Its base64 data holds the text. Only Gemini reads text pages.
+  const isTextPage = mimeType === 'text/plain';
+  const parts = isTextPage
+    ? [{ text: EXTRACTION_PROMPT(vendorHint) + '\n\nTHE TEXT BELOW IS THIS PAGE\'S OWN TEXT LAYER from the PDF (the page picture was blank). Letters spaced apart (e.g. "D H AN AM") are ordinary words. Read the invoice from it.\n\n' + Buffer.from(base64Data, 'base64').toString('utf8') }]
+    : [
+        { inlineData: { mimeType, data: base64Data } },
+        { text: EXTRACTION_PROMPT(vendorHint) },
+      ];
 
   let raw = '';
   let done = false;
   let engine = '';
-  if (PROVIDER === 'anthropic' && !forceGemini) {
+  if (PROVIDER === 'anthropic' && !forceGemini && !isTextPage) {
     // If Claude fails (outage, key, timeout) after its retries, the page falls back to Gemini below.
     try {
       const r = await withRetry(() => callAnthropic(base64Data, mimeType, EXTRACTION_PROMPT(vendorHint)));

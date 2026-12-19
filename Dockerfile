@@ -17,6 +17,8 @@ RUN apk add --no-cache poppler-utils openssl
 # Fonts for pdftoppm: PDFs that use standard (non-embedded) fonts such as Helvetica render blank without one.
 RUN apk add --no-cache font-liberation fontconfig
 RUN apk add --no-cache poppler-utils
+# Python + pypdf read the PDF's own text when the page picture is blank (src/lib/pdf-text.ts).
+RUN apk add --no-cache python3 py3-pypdf
 ENV NODE_ENV=production
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./

@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { extractMultiPageInvoice, newUsageCollector, engineLabel, PROVIDER, type MergedInvoice } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImagesWithReport, singleImagePage } from '@/lib/pdf';
+import { pdfPageTexts } from '@/lib/pdf-text';
 import { parseNemaWorkbook } from '@/lib/nema-excel';
 import { parseSouthWorkbook } from '@/lib/south-excel';
 
@@ -130,7 +131,24 @@ export async function POST(req: NextRequest) {
     // that already read correctly never reach this step.
     const positiveTotal = (v: unknown) => Number(String(v ?? '').replace(/,/g, '')) > 0;
     const unreadable = !merged.invoiceNumber?.trim() || !positiveTotal(merged.totalAmount);
+    // Step 1 of the fallback: read the PDF's own text layer (no picture involved).
     if (unreadable && pdfBase64 && !preExtracted) {
+      const pageTexts = await pdfPageTexts(Buffer.from(pdfBase64, 'base64'));
+      if (pageTexts && pageTexts.length > 0) {
+        const textUsage = newUsageCollector();
+        try {
+          const textPages = pageTexts.map((t) => ({ base64: Buffer.from(t).toString('base64'), mimeType: 'text/plain' }));
+          const fromText = await extractMultiPageInvoice(textPages, undefined, textUsage, true);
+          usage.engines.push(...textUsage.engines);
+          await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: textPages.length, usage: textUsage, ok: true, errorNote: 'PDF text layer' });
+          if (fromText.invoiceNumber?.trim() && positiveTotal(fromText.totalAmount)) merged = fromText;
+        } catch (e) {
+          await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageTexts.length, usage: textUsage, ok: false, errorNote: `PDF text layer: ${String(e)}` });
+        }
+      }
+    }
+    const stillUnreadable = !merged.invoiceNumber?.trim() || !positiveTotal(merged.totalAmount);
+    if (stillUnreadable && pdfBase64 && !preExtracted) {
       const fbUsage = newUsageCollector();
       try {
         const retry = await extractMultiPageInvoice([{ base64: pdfBase64, mimeType: 'application/pdf' }], undefined, fbUsage, true);

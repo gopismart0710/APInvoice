@@ -1,10 +1,32 @@
-import { execFile } from 'child_process';
-import { promisify } from 'util';
+import { spawn } from 'child_process';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import path from 'path';
 
-const execFileAsync = promisify(execFile);
+/**
+ * Runs a command and keeps only the first `headBytes` of its stderr. Poppler prints one line per
+ * broken glyph, so a broken PDF can print megabytes; execFile would buffer all of it and fail with
+ * "stderr maxBuffer length exceeded". Only the start is needed for the font check.
+ */
+function runWithStderrHead(cmd: string, args: string[], headBytes = 256 * 1024): Promise<{ stderrHead: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let head = '';
+    let kept = 0;
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (kept < headBytes) {
+        const part = chunk.subarray(0, headBytes - kept);
+        head += part.toString('utf8');
+        kept += part.length;
+      }
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve({ stderrHead: head });
+      else reject(new Error(`${cmd} exited with code ${code}: ${head.slice(0, 300)}`));
+    });
+  });
+}
 
 /**
  * Renders each page of a PDF invoice to a PNG image using poppler-utils (pdftoppm),
@@ -27,8 +49,8 @@ export async function pdfToPageImagesWithReport(
   try {
     await writeFile(pdfPath, pdfBuffer);
     // -r 200: 200 DPI is a good balance of legibility vs. payload size for Gemini
-    const { stderr } = await execFileAsync('pdftoppm', ['-png', '-r', '200', pdfPath, outPrefix]);
-    const fontProblem = FONT_PROBLEM.test(String(stderr ?? ''));
+    const { stderrHead } = await runWithStderrHead('pdftoppm', ['-png', '-r', '200', pdfPath, outPrefix]);
+    const fontProblem = FONT_PROBLEM.test(stderrHead);
 
     const files = (await readdir(dir))
       .filter((f) => f.startsWith('page') && f.endsWith('.png'))

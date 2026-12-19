@@ -9,7 +9,11 @@ const execFileAsync = promisify(execFile);
 // Reads each page's text layer with pypdf. Poppler cannot map some PDFs' fonts, but the text
 // is still in the file. Output: JSON array with one string per page.
 const SCRIPT = `
-import json, sys
+import json, logging, os, sys
+# pypdf prints one warning per font glyph to stderr. Send stderr to nothing (OS level, so the
+# logging handlers are covered too) so the Node side never buffers megabytes of it.
+os.dup2(os.open(os.devnull, os.O_WRONLY), 2)
+logging.disable(logging.CRITICAL)
 from pypdf import PdfReader
 r = PdfReader(sys.argv[1])
 out = []
@@ -27,7 +31,7 @@ export async function pdfPageTexts(pdfBuffer: Buffer): Promise<string[] | null> 
   const pdfPath = path.join(dir, 'input.pdf');
   try {
     await writeFile(pdfPath, pdfBuffer);
-    const { stdout } = await execFileAsync('python3', ['-I', '-c', SCRIPT, pdfPath], { maxBuffer: 50 * 1024 * 1024, timeout: 60_000 });
+    const { stdout } = await execFileAsync('python3', ['-I', '-c', SCRIPT, pdfPath], { maxBuffer: 10 * 1024 * 1024, timeout: 60_000 });
     const pages = JSON.parse(String(stdout)) as string[];
     // Too little text means there is no usable text layer.
     const chars = pages.reduce((n, t) => n + t.trim().length, 0);

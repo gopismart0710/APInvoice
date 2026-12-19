@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { extractMultiPageInvoice, newUsageCollector, engineLabel, PROVIDER, type MergedInvoice } from '@/lib/extraction';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { pdfToPageImagesWithReport, singleImagePage } from '@/lib/pdf';
-import { pdfPageTexts } from '@/lib/pdf-text';
+import { firstCopyPageCount, pdfPageTexts } from '@/lib/pdf-text';
 import { parseNemaWorkbook } from '@/lib/nema-excel';
 import { parseSouthWorkbook } from '@/lib/south-excel';
 
@@ -133,7 +133,8 @@ export async function POST(req: NextRequest) {
     const unreadable = !merged.invoiceNumber?.trim() || !positiveTotal(merged.totalAmount);
     // Step 1 of the fallback: read the PDF's own text layer (no picture involved).
     if (unreadable && pdfBase64 && !preExtracted) {
-      const pageTexts = await pdfPageTexts(Buffer.from(pdfBase64, 'base64'));
+      const allPageTexts = await pdfPageTexts(Buffer.from(pdfBase64, 'base64'));
+      const pageTexts = allPageTexts ? allPageTexts.slice(0, firstCopyPageCount(allPageTexts)) : null;
       if (pageTexts && pageTexts.length > 0) {
         const textUsage = newUsageCollector();
         try {
@@ -369,9 +370,19 @@ export async function POST(req: NextRequest) {
     let fontProblem = false;
     let pageImages: { base64: string; mimeType: string }[];
     if (pdfCount === 1) {
-      const rendered = await pdfToPageImagesWithReport(Buffer.from(files[0].base64, 'base64'));
+      const pdfBuf = Buffer.from(files[0].base64, 'base64');
+      const rendered = await pdfToPageImagesWithReport(pdfBuf);
       pageImages = rendered.images;
       fontProblem = rendered.fontProblem;
+      // A PDF may print the invoice as ORIGINAL, DUPLICATE, TRIPLICATE... copies. Read only the first.
+      const copyTexts = await pdfPageTexts(pdfBuf);
+      if (copyTexts) {
+        const n = firstCopyPageCount(copyTexts);
+        if (n < pageImages.length) {
+          console.log(`[extract] PDF has ${pageImages.length} pages in ${Math.round(pageImages.length / n)} copies; reading the first ${n}`);
+          pageImages = pageImages.slice(0, n);
+        }
+      }
     } else {
       pageImages = files.flatMap((f) => singleImagePage(f.base64, f.mimeType));
     }

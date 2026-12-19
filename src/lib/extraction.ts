@@ -488,7 +488,11 @@ export async function extractMultiPageInvoice(
   // figure includes GST, the lines will not add up to it and the model's taxable figure is kept.
   // The printed item total is before any whole-invoice discount, so that discount is taken off it.
   const printedItemsUsable = printedItems > 0 && Math.abs(keptAmount - printedItems) <= 1;
-  const invoiceDiscount = num(lastNonEmpty('invoiceLevelDiscount'));
+  // GRG Global Ventures prints no invoice-level discount (its per-line discounts are already in the taxable
+  // value). For that GSTIN any discount the model returns is ignored, so the taxable total is not reduced.
+  const isGrgInvoice = !!vendorHint && vendorHint.includes(GRG_GSTIN);
+  const headerDiscount = isGrgInvoice ? '' : lastNonEmpty('invoiceLevelDiscount');
+  const invoiceDiscount = num(headerDiscount);
   const headerTaxable = printedItemsUsable
     ? (printedItems - invoiceDiscount).toFixed(2)
     : lastNonEmpty('taxableAmount');
@@ -522,7 +526,7 @@ export async function extractMultiPageInvoice(
   const layoutNote = resolved.layout;
   // Data-fidelity checkpoint: the invoice discount must be proven by the printed figures.
   const fid = checkInvoiceDiscount({
-    discount: lastNonEmpty('invoiceLevelDiscount'),
+    discount: headerDiscount,
     printedSubTotal: lastNonEmpty('printedSubTotal'),
     taxable: headerTaxable,
   });

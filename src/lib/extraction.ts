@@ -513,7 +513,10 @@ export async function extractMultiPageInvoice(
   const printedItemsUsable = printedItems > 0 && Math.abs(keptAmount - printedItems) <= 1;
   // GRG Global Ventures prints no invoice-level discount (its per-line discounts are already in the taxable
   // value). For that GSTIN any discount the model returns is ignored, so the taxable total is not reduced.
-  const isGrgInvoice = !!vendorHint && vendorHint.includes(GRG_GSTIN);
+  // Seller GSTINs whose invoices print no invoice-level discount: GRG Global Ventures, Force Motors.
+  const NO_HEADER_DISCOUNT_GSTINS = [GRG_GSTIN, '27AAACB7066L1ZE'];
+  const sellerGstin = lastNonEmpty('vendorGstin').replace(/\s/g, '');
+  const isGrgInvoice = (!!vendorHint && vendorHint.includes(GRG_GSTIN)) || NO_HEADER_DISCOUNT_GSTINS.includes(sellerGstin);
   const headerDiscount = isGrgInvoice ? '' : lastNonEmpty('invoiceLevelDiscount');
   const invoiceDiscount = num(headerDiscount);
   const headerTaxable = printedItemsUsable

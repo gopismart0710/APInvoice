@@ -444,8 +444,14 @@ export async function extractMultiPageInvoice(
       (!code || code === hsn || bareCode(code)) &&
       (!desc || desc === hsn || desc === code || bareCode(desc));
   };
+  // A row the model could not read: a quantity but no item code, rate or amount, and a made-up description
+  // ("description not printed"). It is dropped rather than shown as a goods line.
+  const isUnreadablePlaceholderRow = (li: ExtractedLineItem) =>
+    num(li.qty) > 0 && !String(li.vendorItemCode ?? '').trim() && num(li.rate) === 0 && num(li.total) === 0 &&
+    /description not printed|as per invoice/i.test(String(li.description ?? ''));
   const isSummaryRow = (li: ExtractedLineItem) =>
     isHsnTaxRow(li) ||
+    isUnreadablePlaceholderRow(li) ||
     (!String(li.vendorItemCode ?? '').trim() &&
       !String(li.description ?? '').trim() &&
       num(li.qty) === 0) ||

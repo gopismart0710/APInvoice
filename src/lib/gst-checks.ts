@@ -52,6 +52,7 @@ export interface CheckableInvoice {
   vendorGstin: string | null;
   buyerGstin?: string | null;
   taxableAmount: string | null;
+  invoiceLevelDiscount?: string | null;
   cgst: string | null;
   sgst: string | null;
   igst: string | null;
@@ -93,7 +94,11 @@ export function invoiceWarnings(inv: CheckableInvoice, clientGstin?: string | nu
   const lineSum = inv.lineItems.reduce((s, li) => s + n(li.taxable), 0);
   if (taxable > 0 && lineSum > 0 && missingTaxable === 0) {
     const tol = Math.max(2, taxable * 0.005);
-    if (Math.abs(lineSum - taxable) > tol) {
+    // The printed lines are before the invoice-level discount, and the taxable amount is after it. A gap
+    // equal to that discount is expected, so it is not reported as a misread line.
+    const invDiscount = n(inv.invoiceLevelDiscount);
+    const gapIsDiscount = invDiscount > 0 && Math.abs(lineSum - (taxable + invDiscount)) <= tol;
+    if (Math.abs(lineSum - taxable) > tol && !gapIsDiscount) {
       out.push(`Line items add up to ${inr(lineSum)} but the invoice taxable amount is ${inr(taxable)} (difference ${inr(Math.abs(lineSum - taxable))}) — a line may be missing or misread.`);
     }
   }

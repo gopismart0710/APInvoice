@@ -75,6 +75,7 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 
 LINE ITEMS (every row in the item table on THIS page):
 - CHARGE ROWS: packing, forwarding, freight or courier charges printed in the tax area or below the goods rows (often beside OUTPUT CGST/SGST, with an HSN such as 9967xx and an amount) are LINE ITEMS: description = the printed text, qty 0, rate 0, taxable = the printed amount, gstRate = the GST % shown. Never put them into round off. Round off is only the small rounding figure.
+- HSN-WISE TAX SUMMARY IS NOT LINE ITEMS: an HSN/SAC-wise tax analysis or tax summary table (columns such as HSN/SAC, Taxable Value, CGST, SGST, Total Tax) printed at the end of an invoice, or on its own page, is never goods. Do not output any of its rows as lineItems, even though each row has an HSN code and an amount. Use its Total row only for the invoice-level taxableAmount, cgst, sgst and igst.
 - E-WAY BILL PAGES: some invoices have an e-way bill printed in the same PDF (a page titled "e-Way Bill" with an e-way bill number, "Generated Date", "Valid Upto", "Approx Distance" and its own goods list). That page is NOT part of the invoice. On such a page return lineItems as an empty array [] and leave all header and total fields "", so its goods are never read as invoice lines.
 - lineItems: array of objects:
   - vendorItemCode: part no./SKU/item code exactly as printed (could be labeled "Part No", "Item Code", "SKU", "Cat No" — capture whatever is used)
@@ -433,7 +434,18 @@ export async function extractMultiPageInvoice(
   const num = (v: unknown) => Number(String(v ?? '').replace(/,/g, '')) || 0;
   // Also drops the "Round Off" row that some invoices print in the item table. Its amount is already
   // part of the invoice total, so it is not a goods line.
+  // HSN-wise tax summary rows: no quantity or rate, a bare HSN code as the HSN and/or as the item code or description.
+  const isHsnTaxRow = (li: ExtractedLineItem) => {
+    const hsn = String(li.hsn ?? '').replace(/\s/g, '');
+    const code = String(li.vendorItemCode ?? '').trim();
+    const desc = String(li.description ?? '').trim();
+    const bareCode = (v: string) => /^\d{4,8}$/.test(v);
+    return num(li.qty) === 0 && num(li.rate) === 0 && bareCode(hsn) &&
+      (!code || code === hsn || bareCode(code)) &&
+      (!desc || desc === hsn || desc === code || bareCode(desc));
+  };
   const isSummaryRow = (li: ExtractedLineItem) =>
+    isHsnTaxRow(li) ||
     (!String(li.vendorItemCode ?? '').trim() &&
       !String(li.description ?? '').trim() &&
       num(li.qty) === 0) ||

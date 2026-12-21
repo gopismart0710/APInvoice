@@ -593,6 +593,8 @@ export async function extractMultiPageInvoice(
     taxable: headerTaxable,
   });
 
+  const lineSumNow = lineItems.reduce((sum, li) => sum + num(li.taxable), 0);
+  const discountExplainsGap = invoiceDiscount > 0 && Math.abs(lineSumNow - (num(headerTaxable) + invoiceDiscount)) <= 1;
   // --- Read-only checks: warnings only, no extracted value is changed here ---
   const checkWarnings: string[] = [];
   const grandTotal = num(lastNonEmpty('totalAmount'));
@@ -664,7 +666,11 @@ export async function extractMultiPageInvoice(
     lineItems,
     layout: layoutNote,
     layoutWarnings: [
-      ...resolved.warnings,
+      ...resolved.warnings.filter(
+        // The printed lines add up to the figure before the invoice-level discount, and the header taxable is
+        // that figure less the discount. So a gap equal to the discount is expected, not a misread line.
+        (w) => !(discountExplainsGap && w.startsWith('Line taxable values add up')),
+      ),
       ...fid.warnings,
       ...roundOffWarnings,
       ...checkWarnings,

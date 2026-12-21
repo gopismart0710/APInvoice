@@ -37,6 +37,7 @@ export interface ExtractedPage {
   shipToAddress: string;   // delivery address, as printed (often identical to bill-to)
   invoiceLevelDiscount: string;  // "" if discount is line-item wise instead
   printedSubTotal: string;       // Sub Total as printed, before tax and discount. "" if not printed
+  amountInWords: string;          // amount in words as printed under the totals. "" if not printed
   printedTotalQty: string;       // total quantity printed for the item table ("Total Qty"). "" if not printed
   printedItemsTotal: string;     // total of the item amounts printed before GST ("Total Amount"). "" if not printed
   taxableAmount: string;
@@ -54,6 +55,38 @@ export interface MergedInvoice extends Omit<ExtractedPage, 'lineItems'> {
   layoutWarnings?: string[];
 }
 
+// Reads an amount written in words (Indian style: lakh, crore) into a number. Returns null if any word is unknown.
+const WORD_UNITS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
+  nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const wordsToWholeNumber = (text: string): number | null => {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  let total = 0;
+  let current = 0;
+  for (const w of words) {
+    if (w in WORD_UNITS) current += WORD_UNITS[w];
+    else if (w === 'hundred') current = (current || 1) * 100;
+    else if (w === 'thousand') { total += (current || 1) * 1000; current = 0; }
+    else if (w === 'lakh' || w === 'lakhs') { total += (current || 1) * 100000; current = 0; }
+    else if (w === 'crore' || w === 'crores') { total += (current || 1) * 10000000; current = 0; }
+    else return null;
+  }
+  return total + current;
+};
+export const amountInWordsToNumber = (text: string): number | null => {
+  const cleaned = text.toLowerCase().replace(/[.,-]/g, ' ').replace(/\b(inr|rupees?|rs|only)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+  const withPaise = cleaned.match(/^(.*?)\s*\band\b\s*(.*?)\s*\bpaise\b\s*$/);
+  const rupees = withPaise ? withPaise[1] : cleaned;
+  const paise = withPaise ? wordsToWholeNumber(withPaise[2]) : 0;
+  const whole = wordsToWholeNumber(rupees);
+  if (whole === null || paise === null) return null;
+  return whole + paise / 100;
+};
+
 const EXTRACTION_PROMPT = (vendorHint?: string) => `You are an expert Indian AP (Accounts Payable) invoice parser reading ONE PAGE of a possibly multi-page invoice.
 
 ${vendorHint ? `Known vendor layout hints (use these to locate fields faster, but still verify against what's actually on the page):\n${vendorHint}\n` : ''}
@@ -68,6 +101,7 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 - shipToAddress: the "Ship To"/"Delivered To" address block, as printed. Often identical to billToAddress — capture it separately anyway rather than assuming they match.
 - invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). A deduction printed in the totals block as "Discount Allowed", "Less: Discount" or "(-) Discount" counts too: give its amount as a positive number (e.g. "(-)10,283.12" gives "10283.12"). Leave "" if discount is only ever shown per line item instead.
 - printedSubTotal: the Sub Total / Total before tax as printed on the invoice, copied exactly. Leave "" if not printed. Never calculate it.
+- amountInWords: the amount in words printed under the totals (e.g. "INR Fifteen Thousand One and Eight paise Only"), copied exactly. Leave "" if not printed.
 - taxableAmount, cgst, sgst, igst, totalAmount: invoice-level totals if printed on this page (often only on the last page), else "".
 - printedTotalQty: the total quantity printed for the item table, e.g. "Total Qty : 127.0" gives "127.0". "" if not printed.
 - printedItemsTotal: the total of the item amounts printed before GST, e.g. "Total Amount Rs/- 68415.44" gives "68415.44". "" if not printed.
@@ -131,6 +165,7 @@ const RESPONSE_SCHEMA = {
     shipToAddress: { type: Type.STRING },
     invoiceLevelDiscount: { type: Type.STRING },
     printedSubTotal: { type: Type.STRING },
+    amountInWords: { type: Type.STRING },
     printedTotalQty: { type: Type.STRING },
     printedItemsTotal: { type: Type.STRING },
     taxableAmount: { type: Type.STRING },
@@ -367,6 +402,7 @@ export async function extractPage(
     shipToAddress: str(parsed.shipToAddress),
     invoiceLevelDiscount: str(parsed.invoiceLevelDiscount),
     printedSubTotal: str(parsed.printedSubTotal),
+    amountInWords: str(parsed.amountInWords),
     printedTotalQty: str(parsed.printedTotalQty),
     printedItemsTotal: str(parsed.printedItemsTotal),
     taxableAmount: str(parsed.taxableAmount),
@@ -557,6 +593,55 @@ export async function extractMultiPageInvoice(
     taxable: headerTaxable,
   });
 
+  // --- Read-only checks: warnings only, no extracted value is changed here ---
+  const checkWarnings: string[] = [];
+  const grandTotal = num(lastNonEmpty('totalAmount'));
+  // V1: qty x rate less the printed discounts should equal the printed taxable value. Skipped for GRG, whose
+  // discount columns are dropped because its taxable column is already after discount.
+  if (!isGrgLines) {
+    const v1Lines: number[] = [];
+    rawLineItems.forEach((li, i) => {
+      const qty = num(li.qty);
+      const rate = num(li.rate);
+      const taxable = num(li.taxable);
+      if (qty <= 0 || rate <= 0 || taxable <= 0) return;
+      const expected = qty * rate * (1 - num(li.discountPercent) / 100) * (1 - num(li.cdPercent) / 100);
+      if (Math.abs(expected - taxable) > 1) v1Lines.push(i + 1);
+    });
+    if (v1Lines.length > 0) {
+      checkWarnings.push(
+        `V1: ${v1Lines.length} line(s) do not match quantity × rate less discount (line ${v1Lines.slice(0, 5).join(', ')}${v1Lines.length > 5 ? ' and more' : ''}). Check the quantities, rates and taxable values.`,
+      );
+    }
+  }
+  // V3: the GST on the invoice should be a standard rate on the taxable value, with CGST equal to SGST.
+  const taxableNumber = num(headerTaxable);
+  const cgstNumber = num(lastNonEmpty('cgst'));
+  const sgstNumber = num(lastNonEmpty('sgst'));
+  const taxNumber = cgstNumber + sgstNumber + num(lastNonEmpty('igst'));
+  if (taxableNumber > 0 && taxNumber > 0) {
+    const gstPercent = (taxNumber / taxableNumber) * 100;
+    const standardRates = [0, 0.1, 0.25, 1.5, 3, 5, 12, 18, 28];
+    if (!standardRates.some((r) => Math.abs(gstPercent - r) <= 0.3)) {
+      checkWarnings.push(`V3: the GST works out to ${gstPercent.toFixed(2)}% of the taxable value, which is not a standard rate. Check the tax amounts.`);
+    }
+    if (cgstNumber > 0 && sgstNumber > 0 && Math.abs(cgstNumber - sgstNumber) > 1) {
+      checkWarnings.push(`V3: CGST ${cgstNumber.toFixed(2)} and SGST ${sgstNumber.toFixed(2)} differ.`);
+    }
+  }
+  // V6: the grand total should agree with the amount written in words, when both are read.
+  const wordsValue = amountInWordsToNumber(lastNonEmpty('amountInWords'));
+  if (wordsValue !== null && grandTotal > 0 && Math.abs(wordsValue - grandTotal) > 1) {
+    checkWarnings.push(`V6: the amount in words reads ${wordsValue.toFixed(2)} but the total is ${grandTotal.toFixed(2)}.`);
+  }
+  // INFERRED: line taxable values we worked out from the printed totals (not read straight from the table).
+  const inferredLines = lineItems.filter((li, i) => Math.abs(num(li.taxable) - num(rawLineItems[i]?.taxable)) > 1).length;
+  if (inferredLines > 0) {
+    checkWarnings.push(
+      `INFERRED: ${inferredLines} line taxable value(s) were worked out from the printed totals (${resolved.layout} layout), not read directly. Check them against the scan.`,
+    );
+  }
+
   return {
     invoiceNumber: firstNonEmpty('invoiceNumber'),
     invoiceDate: firstNonEmpty('invoiceDate'),
@@ -570,6 +655,7 @@ export async function extractMultiPageInvoice(
     printedSubTotal: lastNonEmpty('printedSubTotal'),
     printedTotalQty: lastNonEmpty('printedTotalQty'),
     printedItemsTotal: lastNonEmpty('printedItemsTotal'),
+    amountInWords: lastNonEmpty('amountInWords'),
     taxableAmount: headerTaxable,
     cgst: lastNonEmpty('cgst'),
     sgst: lastNonEmpty('sgst'),
@@ -581,6 +667,7 @@ export async function extractMultiPageInvoice(
       ...resolved.warnings,
       ...fid.warnings,
       ...roundOffWarnings,
+      ...checkWarnings,
       ...(repeatsRemoved > 0
         ? [`${repeatsRemoved} repeated line(s) removed: the printed totals show they are extra copies of the same invoice.`]
         : []),

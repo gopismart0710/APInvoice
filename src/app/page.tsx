@@ -211,6 +211,29 @@ const lineTax = (li: { cgst?: string | null; sgst?: string | null; igst?: string
 
 export default function Home() {
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [notesText, setNotesText] = useState('');
+  const [notesSaved, setNotesSaved] = useState('');
+  useEffect(() => {
+    if (!user || user.role === 'SUPER_ADMIN') return;
+    fetch('/api/account/extraction-notes', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) { setNotesText(d.notes ?? ''); setNotesSaved(d.notes ?? ''); } })
+      .catch(() => {});
+  }, [user]);
+  const saveNotes = async () => {
+    const res = await fetch('/api/account/extraction-notes', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: notesText }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      setNotesSaved(d.notes ?? '');
+      setNotesText(d.notes ?? '');
+    } else {
+      window.alert('Could not save the notes. Please try again.');
+    }
+  };
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [clientId, setClientId] = useState<string>('');
   const [draftDate, setDraftDate] = useState<string>(yesterdayIst);
@@ -777,6 +800,26 @@ export default function Home() {
             </button>
           </div>
         </div>
+
+        {user && user.role !== 'SUPER_ADMIN' && (
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>Notes for reading our invoices</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
+              Extra instructions for the reader, for example how a supplier prints its figures. They are added after the built-in rules and apply to every invoice. Leave empty if not needed.
+            </div>
+            <textarea
+              value={notesText}
+              maxLength={2000}
+              rows={4}
+              onChange={(e) => setNotesText(e.target.value)}
+              style={{ width: '100%' }}
+            />
+            <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button className="btn btn-sm" disabled={notesText.trim() === notesSaved.trim()} onClick={saveNotes}>Save notes</button>
+              {notesText.trim() !== notesSaved.trim() && <span style={{ fontSize: 12, color: '#9a6700' }}>Not saved yet</span>}
+            </div>
+          </div>
+        )}
 
         <div className="card" style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>

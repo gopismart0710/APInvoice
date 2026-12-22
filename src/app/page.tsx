@@ -1011,6 +1011,7 @@ export default function Home() {
           {invoices.length === 0 ? (
             <div className="empty-state">No invoices yet — upload one above to get started.</div>
           ) : (
+            <div style={{ overflowX: 'auto' }}>
             <table>
               <thead>
                 <tr>
@@ -1082,6 +1083,7 @@ export default function Home() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       </div>

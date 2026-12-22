@@ -213,13 +213,15 @@ export default function Home() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [notesText, setNotesText] = useState('');
   const [notesSaved, setNotesSaved] = useState('');
+  const [notesAllowed, setNotesAllowed] = useState(false);
   useEffect(() => {
-    if (!user || user.role === 'SUPER_ADMIN') return;
     fetch('/api/account/extraction-notes', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (d) { setNotesText(d.notes ?? ''); setNotesSaved(d.notes ?? ''); } })
+      .then((d) => {
+        if (d) { setNotesText(d.notes ?? ''); setNotesSaved(d.notes ?? ''); setNotesAllowed(true); }
+      })
       .catch(() => {});
-  }, [user]);
+  }, []);
   const saveNotes = async () => {
     const res = await fetch('/api/account/extraction-notes', {
       method: 'PUT',
@@ -801,7 +803,7 @@ export default function Home() {
           </div>
         </div>
 
-        {user && user.role !== 'SUPER_ADMIN' && (
+        {notesAllowed && (
           <div className="card" style={{ marginBottom: 16 }}>
             <div style={{ fontWeight: 600, marginBottom: 6 }}>Notes for reading our invoices</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>

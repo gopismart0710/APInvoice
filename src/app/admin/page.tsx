@@ -119,6 +119,29 @@ export default function AdminPage() {
     const d = await res.json().catch(() => ({}));
     setOwnGstinMsg(res.ok ? 'Saved ✓' : d.error ?? 'Could not save');
   };
+  const [notesText, setNotesText] = useState('');
+  const [notesSaved, setNotesSaved] = useState('');
+  const [notesLoaded, setNotesLoaded] = useState(false);
+  useEffect(() => {
+    fetch('/api/account/extraction-notes', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) { setNotesText(d.notes ?? ''); setNotesSaved(d.notes ?? ''); setNotesLoaded(true); } })
+      .catch(() => {});
+  }, []);
+  const saveNotes = async () => {
+    const res = await fetch('/api/account/extraction-notes', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes: notesText }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      setNotesSaved(d.notes ?? '');
+      setNotesText(d.notes ?? '');
+    } else {
+      window.alert('Could not save the notes. Please try again.');
+    }
+  };
   const [stats, setStats] = useState<{ totalClients: number; statusCounts: Record<string, number>; planCounts: Record<string, number>; invoicesThisMonth: number } | null>(null);
 
   // SUPER_ADMIN's "Manage Clients" picker — which client card is open, and which tab.
@@ -880,6 +903,28 @@ export default function AdminPage() {
                 />
                 <button className="btn btn-primary btn-sm" onClick={saveOwnGstin}>Save</button>
                 {ownGstinMsg && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{ownGstinMsg}</span>}
+              </div>
+            </div>
+          </>
+        )}
+
+        {notesLoaded && (
+          <>
+            <h2 style={{ marginTop: 16 }}>Notes for reading our invoices</h2>
+            <div className="card">
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
+                Extra instructions for the reader, for example how a supplier prints its figures. They are added after the built-in rules and apply to every new invoice scanned for your company. Leave empty if not needed.
+              </p>
+              <textarea
+                value={notesText}
+                maxLength={2000}
+                rows={4}
+                onChange={(e) => setNotesText(e.target.value)}
+                style={{ width: '100%', maxWidth: 640 }}
+              />
+              <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
+                <button className="btn btn-primary btn-sm" disabled={notesText.trim() === notesSaved.trim()} onClick={saveNotes}>Save notes</button>
+                {notesText.trim() !== notesSaved.trim() && <span style={{ fontSize: 12, color: '#9a6700' }}>Not saved yet</span>}
               </div>
             </div>
           </>

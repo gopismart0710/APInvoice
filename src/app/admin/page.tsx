@@ -8,6 +8,7 @@ interface ClientRow {
   id: string;
   name: string;
   requiresApproval: boolean;
+  extractionNotes?: string | null;
   outputMode: 'EXCEL' | 'ERP' | 'BOTH';
   erpType: string | null;
   erpBaseUrl?: string | null;
@@ -794,6 +795,20 @@ export default function AdminPage() {
                             />
                             {selectedClient.requiresApproval ? 'Staff must approve' : 'Auto-approved'}
                           </label>
+                        </LabeledRow>
+                        <LabeledRow label="Extraction notes">
+                          <textarea
+                            key={selectedClient.id}
+                            defaultValue={selectedClient.extractionNotes ?? ''}
+                            maxLength={2000}
+                            placeholder="Extra instructions for reading this client's invoices. Added after the built-in rules."
+                            disabled={savingClientId === selectedClient.id}
+                            onBlur={(e) => {
+                              const v = e.target.value.trim();
+                              if (v !== (selectedClient.extractionNotes ?? '')) updateClient(selectedClient.id, { extractionNotes: v });
+                            }}
+                            style={{ ...inputSm, width: 420, height: 90 }}
+                          />
                         </LabeledRow>
                         <LabeledRow label="Output mode">
                           <select

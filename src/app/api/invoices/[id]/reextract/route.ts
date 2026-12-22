@@ -32,6 +32,9 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
 
   let client = await prisma.client.findUnique({ where: { id: invoice.clientId } });
   if (!client) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
+  const notesHint = client.extractionNotes?.trim()
+    ? `Notes from the client (apply in addition to the rules above; they never override the totals, copy or discount checks):\n${client.extractionNotes.trim()}`
+    : '';
 
   if (session.role !== 'SUPER_ADMIN') {
     client = await syncClientLifecycle(client);
@@ -62,7 +65,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     try {
       merged = await extractMultiPageInvoice(
         pages.map((p: { data: Uint8Array; mimeType: string }) => ({ base64: Buffer.from(p.data).toString('base64'), mimeType: p.mimeType })),
-        undefined,
+        notesHint || undefined,
         usage,
       );
     } catch (e) {

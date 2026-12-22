@@ -62,6 +62,9 @@ export async function POST(req: NextRequest) {
 
   let client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) return NextResponse.json({ error: 'Unknown clientId' }, { status: 404 });
+  const notesHint = client.extractionNotes?.trim()
+    ? `Notes from the client (apply in addition to the rules above; they never override the totals, copy or discount checks):\n${client.extractionNotes.trim()}`
+    : '';
 
   // Subscription gate — live check (not the JWT snapshot) since this is the action that
   // actually costs money (Gemini call). SUPER_ADMIN (Trustline staff, no client of its
@@ -406,7 +409,7 @@ export async function POST(req: NextRequest) {
 
     // One invoice: same response as before.
     if (groups.length <= 1) {
-      const result = await processPages(pageImages, pdfCount === 1 ? files[0].base64 : undefined, fontProblem, undefined, grgHint);
+      const result = await processPages(pageImages, pdfCount === 1 ? files[0].base64 : undefined, fontProblem, undefined, [grgHint, notesHint].filter(Boolean).join('\n\n') || undefined);
       if ('response' in result) return result.response;
       return NextResponse.json({ invoice: result.invoice, requiresApproval: result.requiresApproval });
     }
@@ -419,7 +422,7 @@ export async function POST(req: NextRequest) {
     for (const group of groups) {
       const label = group.length === 1 ? `page ${group[0] + 1}` : `pages ${group[0] + 1}–${group[group.length - 1] + 1}`;
       try {
-        const result = await processPages(group.map((i) => pageImages[i]), undefined, fontProblem, undefined, grgHint);
+        const result = await processPages(group.map((i) => pageImages[i]), undefined, fontProblem, undefined, [grgHint, notesHint].filter(Boolean).join('\n\n') || undefined);
         if ('response' in result) {
           const data = await result.response.json();
           skipped.push({

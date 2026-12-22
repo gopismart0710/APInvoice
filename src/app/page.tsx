@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
+import { indianNumber } from '@/lib/format';
 import { Header, Footer } from '@/components/Chrome';
 import { planLabel } from '@/lib/plan-labels';
 import { invoiceWarnings } from '@/lib/gst-checks';
@@ -1041,9 +1042,9 @@ export default function Home() {
                     <td>{inv.vendor?.name ?? '—'}</td>
                     <td>{inv.invoiceDate ?? '—'}</td>
                     <td>{inv.exportedAt ? fmtDate(inv.exportedAt) : '—'}</td>
-                    <td>{inv.taxableAmount ? `₹${inv.taxableAmount}` : '—'}</td>
-                    <td>{lineTax(inv) > 0 ? `₹${lineTax(inv).toFixed(2)}` : '—'}</td>
-                    <td>₹{inv.totalAmount ?? '—'}</td>
+                    <td>{amountValue(inv.taxableAmount) > 0 ? `₹${indianNumber(amountValue(inv.taxableAmount))}` : '—'}</td>
+                    <td>{lineTax(inv) > 0 ? `₹${indianNumber(lineTax(inv))}` : '—'}</td>
+                    <td>{amountValue(inv.totalAmount) > 0 ? `₹${indianNumber(amountValue(inv.totalAmount))}` : '—'}</td>
                     <td>
                       <span className={`badge ${STATUS_CLASS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span>
                       {inv.status !== 'EXPORTED' && warningsFor(inv).length > 0 && (
@@ -1252,7 +1253,7 @@ export default function Home() {
                   : rates.length > 1 ? 'Mixed'
                   : taxable > 0 && tax > 0 ? `${r2((tax / taxable) * 100)}%` : '—';
                 const matches = printed > 0 && Math.abs(grand + roundOff - printed) < 0.01;
-                const inr = (x: number) => `₹${x.toFixed(2)}`;
+                const inr = (x: number) => `₹${indianNumber(x)}`;
                 return (
                   <>
                     <div><div className="field-label">Rate</div><div className="field-value">{rateLabel}</div></div>
@@ -1384,10 +1385,10 @@ export default function Home() {
                       </td>
                       <td>{li.qty}</td>
                       <td>{li.rate}</td>
-                      <td>{li.taxable}</td>
+                      <td>{amountValue(li.taxable) > 0 ? indianNumber(amountValue(li.taxable)) : (li.taxable || '—')}</td>
                       <td>{amountValue(li.gstRate) > 0 ? `${amountValue(li.gstRate)}%` : '—'}</td>
-                      <td>{lineTax(li) > 0 ? lineTax(li).toFixed(2) : '—'}</td>
-                      <td>{amountValue(li.total) > 0 ? amountValue(li.total).toFixed(2) : '—'}</td>
+                      <td>{lineTax(li) > 0 ? indianNumber(lineTax(li)) : '—'}</td>
+                      <td>{amountValue(li.total) > 0 ? indianNumber(amountValue(li.total)) : '—'}</td>
                     </tr>
                     );
                   })}

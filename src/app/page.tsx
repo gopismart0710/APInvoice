@@ -1101,7 +1101,8 @@ export default function Home() {
                         </span>
                       )}
                     </td>
-                    <td style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4, width: 1, whiteSpace: 'nowrap' }}>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
                       <button
                         className="btn btn-outline btn-sm"
                         title="Draft GRPO payload as a JSON file. Nothing is sent to the ERP."
@@ -1124,6 +1125,7 @@ export default function Home() {
                           Delete
                         </button>
                       )}
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { Header, Footer } from '@/components/Chrome';
@@ -217,6 +217,7 @@ export default function Home() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Invoice | null>(null);
+  const [openLines, setOpenLines] = useState<Record<string, boolean>>({});
   const [vendorPickOpen, setVendorPickOpen] = useState(false);
   const [itemSyncBusy, setItemSyncBusy] = useState(false);
   const [itemSyncResult, setItemSyncResult] = useState<{ itemsRead: number; added: number; descriptionsUpdated: number; conflicts: { partNo: string; detail: string }[]; finishedAt: string } | null>(null);
@@ -1025,7 +1026,8 @@ export default function Home() {
               </thead>
               <tbody>
                 {(warnOnly ? invoices.filter((inv) => inv.status !== 'EXPORTED' && warningsFor(inv).length > 0) : invoices).map((inv) => (
-                  <tr key={inv.id} className="clickable" onClick={() => setSelected(inv)}>
+                  <Fragment key={inv.id}>
+                  <tr className="clickable" onClick={() => setSelected(inv)}>
                     <td>
                       {inv.invoiceNumber}
                       {inv.extractedBy && (
@@ -1053,6 +1055,12 @@ export default function Home() {
                     <td style={{ display: 'flex', gap: 6 }}>
                       <button
                         className="btn btn-outline btn-sm"
+                        onClick={(e) => { e.stopPropagation(); setOpenLines((m) => ({ ...m, [inv.id]: !m[inv.id] })); }}
+                      >
+                        {openLines[inv.id] ? 'Hide lines' : 'Show lines'}
+                      </button>
+                      <button
+                        className="btn btn-outline btn-sm"
                         title="Draft GRPO payload as a JSON file. Nothing is sent to the ERP."
                         onClick={(e) => { e.stopPropagation(); window.open(`/api/invoices/${inv.id}/grpo-draft`, '_blank'); }}
                       >
@@ -1075,6 +1083,36 @@ export default function Home() {
                       )}
                     </td>
                   </tr>
+                  {openLines[inv.id] && (
+                    <tr>
+                      <td colSpan={7} style={{ background: '#fafafa' }}>
+                        <table style={{ fontSize: 12 }}>
+                          <thead>
+                            <tr>
+                              <th>S.No.</th><th>Part no</th><th>Description</th><th>Qty</th><th>Rate</th>
+                              <th>Taxable</th><th>GST %</th><th>Tax (CGST + SGST + IGST)</th><th>Line total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {inv.lineItems.map((li, i) => (
+                              <tr key={li.id}>
+                                <td>{i + 1}</td>
+                                <td>{li.vendorItemCode}</td>
+                                <td>{li.description}</td>
+                                <td>{li.qty}</td>
+                                <td>{li.rate}</td>
+                                <td>{li.taxable}</td>
+                                <td>{amountValue(li.gstRate) > 0 ? `${amountValue(li.gstRate)}%` : '—'}</td>
+                                <td>{lineTax(li) > 0 ? lineTax(li).toFixed(2) : '—'}</td>
+                                <td>{amountValue(li.total) > 0 ? amountValue(li.total).toFixed(2) : '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

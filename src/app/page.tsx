@@ -209,6 +209,8 @@ const amountValue = (v: string | null | undefined): number => parseFloat(String(
 const lineTax = (li: { cgst?: string | null; sgst?: string | null; igst?: string | null }): number =>
   amountValue(li.cgst) + amountValue(li.sgst) + amountValue(li.igst);
 
+const PAGE_SIZE = 25;
+
 export default function Home() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [notesText, setNotesText] = useState('');
@@ -268,6 +270,7 @@ export default function Home() {
   const [scanQrUrl, setScanQrUrl] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [warnOnly, setWarnOnly] = useState(false);
+  const [page, setPage] = useState(1);
   const [lineNeedsOnly, setLineNeedsOnly] = useState(false);
   const [dateFilter, setDateFilter] = useState<string>(''); // '' = all dates, else YYYY-MM-DD
   const [summary, setSummary] = useState<Record<string, number>>({});
@@ -341,6 +344,7 @@ export default function Home() {
   // comes from their session.
   useEffect(() => { if (user?.role === 'SUPER_ADMIN') loadClients(); }, [user]);
   useEffect(() => { if (clientId) loadInvoices(clientId); }, [clientId, statusFilter, dateFilter]);
+  useEffect(() => { setPage(1); }, [clientId, statusFilter, dateFilter, warnOnly]);
 
   // The client's own GSTIN: a client login carries it; Trustline admin picks a client.
   const ownGstin = user?.role === 'SUPER_ADMIN' ? clients.find((c) => c.id === clientId)?.gstin ?? null : user?.clientGstin ?? null;
@@ -348,6 +352,10 @@ export default function Home() {
     ...(inv.pdfFontWarning ? ['Font missing in the PDF, so the page picture may be blank or wrong. Check the original PDF.'] : []),
     ...invoiceWarnings(inv, ownGstin),
   ];
+  const filteredInvoices = warnOnly ? invoices.filter((inv) => inv.status !== 'EXPORTED' && warningsFor(inv).length > 0) : invoices;
+  const pageCount = Math.max(1, Math.ceil(filteredInvoices.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pageRows = filteredInvoices.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const [pageImgs, setPageImgs] = useState<{ id: string; pageNumber: number }[]>([]);
   const [pdfId, setPdfId] = useState<string | null>(null);
   const [reextracting, setReextracting] = useState(false);
@@ -1073,7 +1081,7 @@ export default function Home() {
                 </tr>
               </thead>
               <tbody>
-                {(warnOnly ? invoices.filter((inv) => inv.status !== 'EXPORTED' && warningsFor(inv).length > 0) : invoices).map((inv) => (
+                {pageRows.map((inv) => (
                   <tr key={inv.id} className="clickable" onClick={() => setSelected(inv)}>
                     <td>
                       {inv.invoiceNumber}
@@ -1131,6 +1139,16 @@ export default function Home() {
                 ))}
               </tbody>
             </table>
+            </div>
+          )}
+          {filteredInvoices.length > PAGE_SIZE && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', fontSize: 13, color: '#667085' }}>
+              <span>Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredInvoices.length)} of {filteredInvoices.length}</span>
+              <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <button className="btn btn-outline btn-sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Previous</button>
+                <span>Page {safePage} of {pageCount}</span>
+                <button className="btn btn-outline btn-sm" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)}>Next</button>
+              </span>
             </div>
           )}
         </div>

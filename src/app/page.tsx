@@ -202,6 +202,12 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
+// Numbers as stored on a line (strings, possibly with commas). Blank or unreadable counts as 0.
+const amountValue = (v: string | null | undefined): number => parseFloat(String(v ?? '').replace(/,/g, '')) || 0;
+// Tax on a line: CGST + SGST + IGST, only when the invoice printed GST against this line.
+const lineTax = (li: { cgst?: string | null; sgst?: string | null; igst?: string | null }): number =>
+  amountValue(li.cgst) + amountValue(li.sgst) + amountValue(li.igst);
+
 export default function Home() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [clients, setClients] = useState<ClientRow[]>([]);
@@ -1277,6 +1283,7 @@ export default function Home() {
                   <tr>
                     <th>S.No.</th><th>Part no</th><th>Item code</th><th>Description</th>
                     <th>Qty</th><th>Rate</th><th>Basic amount (taxable)</th>
+                    <th>GST %</th><th>Tax (CGST + SGST + IGST)</th><th>Line total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1372,6 +1379,9 @@ export default function Home() {
                       <td>{li.qty}</td>
                       <td>{li.rate}</td>
                       <td>{li.taxable}</td>
+                      <td>{amountValue(li.gstRate) > 0 ? `${amountValue(li.gstRate)}%` : '—'}</td>
+                      <td>{lineTax(li) > 0 ? lineTax(li).toFixed(2) : '—'}</td>
+                      <td>{amountValue(li.total) > 0 ? amountValue(li.total).toFixed(2) : '—'}</td>
                     </tr>
                     );
                   })}

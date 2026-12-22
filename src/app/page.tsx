@@ -1057,8 +1057,8 @@ export default function Home() {
           {invoices.length === 0 ? (
             <div className="empty-state">No invoices yet — upload one above to get started.</div>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
-            <table>
+            <div>
+            <table style={{ fontSize: 13 }}>
               <thead>
                 <tr>
                   <th>Invoice No</th>
@@ -1101,7 +1101,7 @@ export default function Home() {
                         </span>
                       )}
                     </td>
-                    <td style={{ display: 'flex', gap: 6 }}>
+                    <td style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 4, width: 1, whiteSpace: 'nowrap' }}>
                       <button
                         className="btn btn-outline btn-sm"
                         title="Draft GRPO payload as a JSON file. Nothing is sent to the ERP."

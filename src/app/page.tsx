@@ -1018,6 +1018,8 @@ export default function Home() {
                   <th>Vendor</th>
                   <th>Date</th>
                   <th>Exported</th>
+                  <th>Basic (taxable)</th>
+                  <th>Tax</th>
                   <th>Total</th>
                   <th>Status</th>
                   <th></th>
@@ -1038,6 +1040,8 @@ export default function Home() {
                     <td>{inv.vendor?.name ?? '—'}</td>
                     <td>{inv.invoiceDate ?? '—'}</td>
                     <td>{inv.exportedAt ? fmtDate(inv.exportedAt) : '—'}</td>
+                    <td>{inv.taxableAmount ? `₹${inv.taxableAmount}` : '—'}</td>
+                    <td>{lineTax(inv) > 0 ? `₹${lineTax(inv).toFixed(2)}` : '—'}</td>
                     <td>₹{inv.totalAmount ?? '—'}</td>
                     <td>
                       <span className={`badge ${STATUS_CLASS[inv.status]}`}>{STATUS_LABEL[inv.status]}</span>

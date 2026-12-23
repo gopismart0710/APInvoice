@@ -918,10 +918,11 @@ export default function AdminPage() {
               <textarea
                 value={notesText}
                 maxLength={2000}
-                rows={4}
+                rows={14}
                 onChange={(e) => setNotesText(e.target.value)}
-                style={{ width: '100%', maxWidth: 640 }}
+                style={{ width: '100%', maxWidth: 900, minHeight: 260, maxHeight: 520, overflowY: 'auto', resize: 'vertical', fontFamily: 'inherit', fontSize: 14, lineHeight: 1.5, padding: 10, boxSizing: 'border-box' }}
               />
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{notesText.length} / 2000 characters</div>
               <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
                 <button className="btn btn-primary btn-sm" disabled={notesText.trim() === notesSaved.trim()} onClick={saveNotes}>Save notes</button>
                 {notesText.trim() !== notesSaved.trim() && <span style={{ fontSize: 12, color: '#9a6700' }}>Not saved yet</span>}

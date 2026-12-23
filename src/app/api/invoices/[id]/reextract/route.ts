@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { Prisma } from '@prisma/client';
 import { extractMultiPageInvoice, newUsageCollector, engineLabel } from '@/lib/extraction';
+import { vendorRulesFromRows } from '@/lib/vendor-rules';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
@@ -51,6 +53,8 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     }
   }
 
+  const customPrompt = client.extractionPrompt?.trim() || undefined;
+  const vendorRules = vendorRulesFromRows(await prisma.vendorRule.findMany({ where: { clientId: client.id } }));
   const pages = await prisma.invoicePage.findMany({ where: { invoiceId: invoice.id, pageNumber: { gt: 0 } }, orderBy: { pageNumber: 'asc' } });
   if (pages.length === 0) {
     return NextResponse.json(
@@ -67,6 +71,9 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
         pages.map((p: { data: Uint8Array; mimeType: string }) => ({ base64: Buffer.from(p.data).toString('base64'), mimeType: p.mimeType })),
         notesHint || undefined,
         usage,
+        false,
+        customPrompt,
+        vendorRules,
       );
     } catch (e) {
       await logExtractionUsage({ clientId: invoice.clientId, invoiceId: invoice.id, kind: 'REEXTRACT', pages: pages.length, usage, ok: false, errorNote: String(e) });
@@ -116,6 +123,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       where: { id: invoice.id },
       data: {
         extractedBy: engineLabel(usage.engines),
+        rawResponse: merged.rawResponse ? (merged.rawResponse as Prisma.InputJsonValue) : Prisma.DbNull,
         invoiceNumber,
         vendorId: vendor?.id ?? null,
         invoiceDate: merged.invoiceDate,

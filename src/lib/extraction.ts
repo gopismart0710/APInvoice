@@ -46,11 +46,14 @@ export interface ExtractedPage {
   igst: string;
   totalAmount: string;
   lineItems: ExtractedLineItem[];
+  raw?: unknown;          // the reader's full reply for this page, saved with the invoice
+  extraInvoices?: number; // invoices in the reply after the first (only the first is loaded)
 }
 
 export interface MergedInvoice extends Omit<ExtractedPage, 'lineItems'> {
   lineItems: (ExtractedLineItem & { pageNumber: number })[];
   pageCount: number;
+  rawResponse?: unknown[]; // every page's full reply, in page order
   layout?: string;          // how line totals relate to invoice totals (see line-tax.ts)
   layoutWarnings?: string[];
 }
@@ -87,7 +90,9 @@ export const amountInWordsToNumber = (text: string): number | null => {
   return whole + paise / 100;
 };
 
-const EXTRACTION_PROMPT = (vendorHint?: string) => `You are an expert Indian AP (Accounts Payable) invoice parser reading ONE PAGE of a possibly multi-page invoice.
+import { DEFAULT_VENDOR_RULES, findVendorRule, type VendorRuleSpec } from './vendor-rules';
+
+export const EXTRACTION_PROMPT = (vendorHint?: string) => `You are an expert Indian AP (Accounts Payable) invoice parser reading ONE PAGE of a possibly multi-page invoice.
 
 ${vendorHint ? `Known vendor layout hints (use these to locate fields faster, but still verify against what's actually on the page):\n${vendorHint}\n` : ''}
 
@@ -304,7 +309,7 @@ function recordUsage(c: UsageCollector | undefined, u: RawUsage | undefined) {
  * Direct REST call — used only when GEMINI_THINKING_LEVEL is set, because the pinned
  * Google SDK version predates the thinking-level setting.
  */
-async function callGeminiRest(parts: unknown[]): Promise<{ text: string; usage?: RawUsage }> {
+async function callGeminiRest(parts: unknown[], withSchema = true): Promise<{ text: string; usage?: RawUsage }> {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GOOGLE_AI_API_KEY || '' },
@@ -312,7 +317,7 @@ async function callGeminiRest(parts: unknown[]): Promise<{ text: string; usage?:
       contents: [{ role: 'user', parts }],
       generationConfig: {
         responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA,
+        ...(withSchema ? { responseSchema: RESPONSE_SCHEMA } : {}),
         thinkingConfig: { thinkingLevel: THINKING_LEVEL },
       },
     }),
@@ -330,15 +335,19 @@ export async function extractPage(
   vendorHint?: string,
   usage?: UsageCollector,
   forceGemini = false,
+  customPrompt?: string,
 ): Promise<ExtractedPage> {
   // A page sent as text/plain is the PDF's own text layer (the picture of that page was blank).
   // Its base64 data holds the text. Only Gemini reads text pages.
   const isTextPage = mimeType === 'text/plain';
+  // The client's own prompt when it has saved one; otherwise the built-in prompt, unchanged.
+  const promptText = customPrompt ? buildCustomPrompt(customPrompt, vendorHint) : EXTRACTION_PROMPT(vendorHint);
+  const withSchema = !customPrompt;
   const parts = isTextPage
-    ? [{ text: EXTRACTION_PROMPT(vendorHint) + '\n\nTHE TEXT BELOW IS THIS PAGE\'S OWN TEXT LAYER from the PDF (the page picture was blank). Letters spaced apart (e.g. "D H AN AM") are ordinary words. Read the invoice from it.\n\n' + Buffer.from(base64Data, 'base64').toString('utf8') }]
+    ? [{ text: promptText + '\n\nTHE TEXT BELOW IS THIS PAGE\'S OWN TEXT LAYER from the PDF (the page picture was blank). Letters spaced apart (e.g. "D H AN AM") are ordinary words. Read the invoice from it.\n\n' + Buffer.from(base64Data, 'base64').toString('utf8') }]
     : [
         { inlineData: { mimeType, data: base64Data } },
-        { text: EXTRACTION_PROMPT(vendorHint) },
+        { text: promptText },
       ];
 
   let raw = '';
@@ -347,7 +356,7 @@ export async function extractPage(
   if (PROVIDER === 'anthropic' && !forceGemini && !isTextPage) {
     // If Claude fails (outage, key, timeout) after its retries, the page falls back to Gemini below.
     try {
-      const r = await withRetry(() => callAnthropic(base64Data, mimeType, EXTRACTION_PROMPT(vendorHint)));
+      const r = await withRetry(() => callAnthropic(base64Data, mimeType, promptText));
       if (usage) {
         const inTok = r.usage?.input_tokens ?? 0;
         const outTok = r.usage?.output_tokens ?? 0;
@@ -365,7 +374,7 @@ export async function extractPage(
   }
   if (!done && THINKING_LEVEL) {
     try {
-      const r = await withRetry(() => callGeminiRest(parts));
+      const r = await withRetry(() => callGeminiRest(parts, withSchema));
       raw = r.text;
       recordUsage(usage, r.usage);
       done = true;
@@ -380,7 +389,7 @@ export async function extractPage(
     const response = await withRetry(() => ai.models.generateContent({
       model: MODEL,
       contents: [{ role: 'user', parts }],
-      config: { responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
+      config: { responseMimeType: 'application/json', ...(withSchema ? { responseSchema: RESPONSE_SCHEMA } : {}) },
     }));
     raw = response.text ?? '';
     recordUsage(usage, (response as unknown as { usageMetadata?: RawUsage }).usageMetadata);
@@ -391,6 +400,7 @@ export async function extractPage(
   if (!jsonMatch) throw new Error('No JSON in model response for page');
 
   const parsed = JSON.parse(jsonMatch[0]);
+  if (customPrompt) return { ...adaptCustomResponse(parsed), raw: parsed };
   return {
     invoiceNumber: str(parsed.invoiceNumber),
     invoiceDate: str(parsed.invoiceDate),
@@ -429,6 +439,75 @@ export async function extractPage(
       igst: str(li.igst, '0'),
       total: str(li.total),
     })),
+    raw: parsed,
+  };
+}
+
+const isoToDmy = (d: string): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.trim());
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : d.trim();
+};
+
+const asObj = (v: unknown): Record<string, any> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, any>) : {});
+
+/** Fills the client's prompt: {{VENDOR_HINTS}} is replaced; without it the hints are added at the end. */
+export function buildCustomPrompt(template: string, vendorHint?: string): string {
+  const hints = (vendorHint ?? '').trim();
+  if (template.includes('{{VENDOR_HINTS}}')) return template.split('{{VENDOR_HINTS}}').join(hints);
+  return hints ? `${template}\n\n${hints}` : template;
+}
+
+/**
+ * Maps the reply of a client prompt (nested per invoice: Supplier, Buyer, Totals, Lines) to the flat page
+ * shape used by the rest of the pipeline. Only the first invoice in the reply is mapped; the count of the
+ * others is kept in extraInvoices, and the whole reply is saved with the invoice.
+ */
+export function adaptCustomResponse(parsed: unknown): ExtractedPage {
+  const root = asObj(parsed);
+  const invs: Record<string, any>[] = Array.isArray(root.Invoices) ? root.Invoices.map(asObj) : [root];
+  const inv = invs[0] ?? {};
+  const sup = asObj(inv.Supplier);
+  const buy = asObj(inv.Buyer);
+  const ship = asObj(inv.ShipTo);
+  const tot = asObj(inv.Totals);
+  const lines: Record<string, any>[] = Array.isArray(inv.Lines) ? inv.Lines.map(asObj) : [];
+  return {
+    invoiceNumber: str(inv.InvoiceNo),
+    invoiceDate: isoToDmy(str(inv.InvoiceDate)),
+    poNumber: str(inv.BuyerOrderNo),
+    vendorGstin: str(sup.GSTIN),
+    vendorName: str(sup.Name),
+    buyerGstin: str(buy.GSTIN),
+    billToAddress: str(buy.Address),
+    shipToAddress: str(ship.Address),
+    invoiceLevelDiscount: str(tot.DocDiscountAmount),
+    printedSubTotal: '',
+    amountInWords: str(tot.AmountInWords),
+    printedTotalQty: str(tot.TotalQty),
+    printedItemsTotal: str(tot.GrossAmount),
+    taxableAmount: str(tot.TaxableValue),
+    cgst: str(tot.CGST),
+    sgst: str(tot.SGST),
+    igst: str(tot.IGST),
+    totalAmount: str(tot.GrandTotal),
+    extraInvoices: Math.max(0, invs.length - 1),
+    lineItems: lines.map((li) => ({
+      vendorItemCode: str(li.PartNo),
+      description: str(li.Description),
+      hsn: str(li.HSN),
+      qty: str(li.Qty),
+      rate: str(li.Rate),
+      mrp: str(li.MRP),
+      taxable: str(li.TaxableAmount),
+      discount: str(li.DiscountAmount),
+      discountPercent: str(li.DiscountPercent),
+      cdPercent: '',
+      gstRate: str(li.GSTRate),
+      cgst: str(li.CGSTAmount, '0'),
+      sgst: str(li.SGSTAmount, '0'),
+      igst: str(li.IGSTAmount, '0'),
+      total: str(li.LineTotal),
+    })),
   };
 }
 
@@ -443,9 +522,11 @@ export async function extractMultiPageInvoice(
   vendorHint?: string,
   usage?: UsageCollector,
   forceGemini = false,
+  customPrompt?: string,
+  rules: VendorRuleSpec[] = DEFAULT_VENDOR_RULES,
 ): Promise<MergedInvoice> {
   const pages = await Promise.all(
-    pageImages.map((p) => extractPage(p.base64, p.mimeType, vendorHint, usage, forceGemini)),
+    pageImages.map((p) => extractPage(p.base64, p.mimeType, vendorHint, usage, forceGemini, customPrompt)),
   );
 
   const firstNonEmpty = (key: keyof ExtractedPage): string => {
@@ -538,7 +619,9 @@ export async function extractMultiPageInvoice(
   }
   // GRG prints each line's B.D/C % and A.D/C % discount inside its Taxable Value already. Use the printed
   // taxable as the line total and drop the percentages, so the discount is not taken off a second time.
-  const isGrgLines = !!vendorHint && vendorHint.includes(GRG_GSTIN);
+  // The vendor rule for this seller (by the GSTIN on the invoice). Replaces the hardcoded GRG checks.
+  const vendorRule = findVendorRule(rules, lastNonEmpty('vendorGstin'));
+  const isGrgLines = !!vendorRule?.linesFromPrintedTaxable;
   const rawLineItems = isGrgLines
     ? kept.map((li) => ({ ...li, total: li.taxable, discount: '', discountPercent: '', cdPercent: '' }))
     : kept;
@@ -550,9 +633,7 @@ export async function extractMultiPageInvoice(
   // GRG Global Ventures prints no invoice-level discount (its per-line discounts are already in the taxable
   // value). For that GSTIN any discount the model returns is ignored, so the taxable total is not reduced.
   // Seller GSTINs whose invoices print no invoice-level discount: GRG Global Ventures, Force Motors.
-  const NO_HEADER_DISCOUNT_GSTINS = [GRG_GSTIN, '27AAACB7066L1ZE'];
-  const sellerGstin = lastNonEmpty('vendorGstin').replace(/\s/g, '');
-  const isGrgInvoice = (!!vendorHint && vendorHint.includes(GRG_GSTIN)) || NO_HEADER_DISCOUNT_GSTINS.includes(sellerGstin);
+  const isGrgInvoice = !!vendorRule?.noHeaderDiscount;
   const headerDiscount = isGrgInvoice ? '' : lastNonEmpty('invoiceLevelDiscount');
   const invoiceDiscount = num(headerDiscount);
   const headerTaxable = printedItemsUsable
@@ -597,6 +678,10 @@ export async function extractMultiPageInvoice(
   const discountExplainsGap = invoiceDiscount > 0 && Math.abs(lineSumNow - (num(headerTaxable) + invoiceDiscount)) <= 1;
   // --- Read-only checks: warnings only, no extracted value is changed here ---
   const checkWarnings: string[] = [];
+  const extraInvoiceCount = pages.reduce((n, p) => n + (p.extraInvoices ?? 0), 0);
+  if (extraInvoiceCount > 0) {
+    checkWarnings.push(`The reader found ${extraInvoiceCount} more invoice(s) in this document; only the first was loaded. The full reply is saved with the invoice.`);
+  }
   const grandTotal = num(lastNonEmpty('totalAmount'));
   // V1: qty x rate less the printed discounts should equal the printed taxable value. Skipped for GRG, whose
   // discount columns are dropped because its taxable column is already after discount.
@@ -679,6 +764,7 @@ export async function extractMultiPageInvoice(
         : []),
     ],
     pageCount: pages.length,
+    rawResponse: pages.map((p) => p.raw ?? null),
   };
 }
 
@@ -714,18 +800,6 @@ export async function classifyPage(
 }
 
 /** The engine label saved on an invoice: 'Claude', 'Gemini', or 'Claude + Gemini'. */
-// Layout rules for invoices from GRG Global Ventures (Mobis parts, seller GSTIN below). They are added
-// to the prompt only when this GSTIN is printed in the PDF, so other vendors are not affected.
-export const GRG_GSTIN = '33AAEFC3377J1ZG';
-export const GRG_HINT = `This invoice is from GRG Global Ventures (seller GSTIN 33AAEFC3377J1ZG, Mobis parts). Apply these rules:
-- invoiceNumber: the value printed next to "Invoice No" (for example "S4DAAIJ05468"), letters and digits exactly as printed. Never the "PR ..." reference or the "Sales No".
-- vendorName: GRG GLOBAL VENTURES. vendorGstin: 33AAEFC3377J1ZG, the GSTIN labelled "DLR GSTN NO".
-- buyerGstin: the GSTIN labelled "GSTN NO" beside "Customer Name" (33AAEFD2694M1Z7 on this invoice). Never the seller's GSTIN.
-- invoiceLevelDiscount: must be "" for this invoice: its totals block prints no discount. The B.D/C % and A.D/C % columns are per line and already inside the taxable value: never add them up.
-- Line amounts: taxable = the printed "Taxable Value" column of the row. rate = taxable ÷ qty. Never use the MRP column or the "Aft D/C MRP" column as the rate or the taxable amount.
-- Part number: part numbers have no spaces. If a space or a line break splits the printed part number (e.g. "437944N 100"), return it with the spaces removed ("437944N100").
-- The PDF may print ORIGINAL, DUPLICATE, TRIPLICATE and QUADRUPLICATE copies. Read only the ORIGINAL copy.`;
-
 export const engineLabel = (engines: string[]): string | null => {
   const uniq = [...new Set(engines.filter(Boolean))];
   return uniq.length ? uniq.join(' + ') : null;

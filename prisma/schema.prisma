@@ -36,7 +36,9 @@ model Client {
   subscriptionOverride Boolean    @default(false)      // SUPER_ADMIN switch: bypass ALL billing rules (status, trial/grace, invoice limit) — e.g. direct-invoiced or complimentary accounts
   razorpayCustomerId String?
   rcmRatePercent    String?
-  extractionNotes   String?                          // free-text notes added to every extraction for this client, after the fixed rules                          // LR transporter RCM rate, e.g. 18 (pending CA confirmation)
+  extractionNotes   String?                          // free-text notes added to every extraction for this client, after the fixed rules
+  extractionPrompt  String?                          // the client's own reading prompt (set from its admin portal); null = built-in prompt
+  vendorRules       VendorRule[]                          // LR transporter RCM rate, e.g. 18 (pending CA confirmation)
 
   vendors           Vendor[]
   items             ItemMaster[]
@@ -242,6 +244,7 @@ model Invoice {
   sourceFileName    String?                              // original filename as uploaded, so staff can cross-check the right file was picked
   pageCount         Int             @default(1)
   reconcileNotes    Json?                                // log of automatic 6/8 corrections and totals check
+  rawResponse       Json?                                // the reader's full reply for this document, per page
 
   lineItems         LineItem[]
   pages             InvoicePage[]
@@ -363,4 +366,20 @@ model LrAllocation {
   createdAt       DateTime        @default(now())
 
   @@unique([lrId, invoiceId])
+}
+
+model VendorRule {
+  id                      String   @id @default(cuid())
+  clientId                String
+  client                  Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  gstin                   String                       // seller GSTIN this rule applies to
+  name                    String
+  hint                    String   @default("")        // text added to the reading prompt when this GSTIN is printed in the PDF
+  firstCopyOnly           Boolean  @default(false)     // read only the ORIGINAL copy of a PDF with several copies
+  noHeaderDiscount        Boolean  @default(false)     // ignore any invoice-level discount the reader returns
+  linesFromPrintedTaxable Boolean  @default(false)     // printed Taxable Value is the line total
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@unique([clientId, gstin])
 }

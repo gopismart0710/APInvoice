@@ -142,6 +142,79 @@ export default function AdminPage() {
       window.alert('Could not save the notes. Please try again.');
     }
   };
+  // Client admin: the reading prompt and the vendor rules for this company.
+  type RuleRow = { id: string; gstin: string; name: string; hint: string; firstCopyOnly: boolean; noHeaderDiscount: boolean; linesFromPrintedTaxable: boolean };
+  const blankRule = { gstin: '', name: '', hint: '', firstCopyOnly: false, noHeaderDiscount: false, linesFromPrintedTaxable: false };
+  const [promptText, setPromptText] = useState('');
+  const [promptSaved, setPromptSaved] = useState('');
+  const [promptBuiltIn, setPromptBuiltIn] = useState('');
+  const [promptLoaded, setPromptLoaded] = useState(false);
+  const [rules, setRules] = useState<RuleRow[]>([]);
+  const [usingDefaultRules, setUsingDefaultRules] = useState(false);
+  const [ruleForm, setRuleForm] = useState(blankRule);
+  const [ruleMsg, setRuleMsg] = useState('');
+  const loadRules = () =>
+    fetch('/api/account/vendor-rules', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setRules(d.usingDefaults ? d.defaults : d.rules);
+        setUsingDefaultRules(!!d.usingDefaults);
+      })
+      .catch(() => {});
+  useEffect(() => {
+    if (me?.role !== 'CLIENT_ADMIN') return;
+    fetch('/api/account/extraction-prompt', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) { setPromptText(d.prompt ?? ''); setPromptSaved(d.prompt ?? ''); setPromptBuiltIn(d.builtIn ?? ''); setPromptLoaded(true); }
+      })
+      .catch(() => {});
+    loadRules();
+  }, [me?.role]);
+  const savePrompt = async () => {
+    const res = await fetch('/api/account/extraction-prompt', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: promptText }),
+    });
+    if (res.ok) {
+      const d = await res.json();
+      setPromptSaved(d.prompt ?? '');
+      setPromptText(d.prompt ?? '');
+    } else {
+      window.alert('Could not save the prompt. Please try again.');
+    }
+  };
+  const saveRule = async () => {
+    setRuleMsg('Saving…');
+    const res = await fetch('/api/account/vendor-rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ruleForm),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok) {
+      setRuleMsg('Saved ✓');
+      setRuleForm(blankRule);
+      loadRules();
+    } else {
+      setRuleMsg(d.error ?? 'Could not save');
+    }
+  };
+  const deleteRule = async (id: string) => {
+    if (!window.confirm('Remove this vendor rule?')) return;
+    await fetch(`/api/account/vendor-rules?id=${id}`, { method: 'DELETE' });
+    loadRules();
+  };
+  const seedRules = async () => {
+    await fetch('/api/account/vendor-rules', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'seedDefaults' }),
+    });
+    loadRules();
+  };
   const [stats, setStats] = useState<{ totalClients: number; statusCounts: Record<string, number>; planCounts: Record<string, number>; invoicesThisMonth: number } | null>(null);
 
   // SUPER_ADMIN's "Manage Clients" picker — which client card is open, and which tab.
@@ -926,6 +999,98 @@ export default function AdminPage() {
               <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
                 <button className="btn btn-primary btn-sm" disabled={notesText.trim() === notesSaved.trim()} onClick={saveNotes}>Save notes</button>
                 {notesText.trim() !== notesSaved.trim() && <span style={{ fontSize: 12, color: '#9a6700' }}>Not saved yet</span>}
+              </div>
+            </div>
+          </>
+        )}
+
+        {me?.role === 'CLIENT_ADMIN' && promptLoaded && (
+          <>
+            <h2 style={{ marginTop: 16 }}>Extraction prompt</h2>
+            <div className="card">
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
+                The instructions the reader follows for every page of your invoices. Leave empty to use the built-in prompt.
+                The reply must stay one JSON object, because the app reads that reply.
+                Put <code>{'{{VENDOR_HINTS}}'}</code> where the vendor rules and notes should go; if it is missing they are added at the end.
+              </p>
+              <textarea
+                value={promptText}
+                maxLength={30000}
+                rows={20}
+                onChange={(e) => setPromptText(e.target.value)}
+                placeholder="Leave empty to use the built-in prompt"
+                style={{ width: '100%', minHeight: 320, maxHeight: 640, overflowY: 'auto', resize: 'vertical', fontFamily: 'monospace', fontSize: 13, lineHeight: 1.45, padding: 10, boxSizing: 'border-box' }}
+              />
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                {promptText.length} / 30000 characters · {promptText.trim() ? 'Using your prompt' : 'Using the built-in prompt'}
+              </div>
+              <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button className="btn btn-primary btn-sm" disabled={promptText.trim() === promptSaved.trim()} onClick={savePrompt}>Save prompt</button>
+                <button className="btn btn-outline btn-sm" onClick={() => setPromptText(promptBuiltIn)}>Start from the built-in prompt</button>
+                <button className="btn btn-outline btn-sm" onClick={() => setPromptText('')}>Clear (use built-in)</button>
+                {promptText.trim() !== promptSaved.trim() && <span style={{ fontSize: 12, color: '#9a6700' }}>Not saved yet</span>}
+              </div>
+            </div>
+          </>
+        )}
+
+        {me?.role === 'CLIENT_ADMIN' && (
+          <>
+            <h2 style={{ marginTop: 16 }}>Vendor rules</h2>
+            <div className="card">
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
+                Extra reading rules for one supplier, matched by its GSTIN. A rule applies only when that GSTIN is printed on the invoice.
+                {usingDefaultRules && ' The built-in rules are in use for your company now.'}
+              </p>
+              {usingDefaultRules && (
+                <button className="btn btn-primary btn-sm" style={{ marginBottom: 12 }} onClick={seedRules}>Save the built-in rules as our own list</button>
+              )}
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ fontSize: 13 }}>
+                  <thead>
+                    <tr><th>Supplier</th><th>GSTIN</th><th>Options</th><th>Layout hint</th><th></th></tr>
+                  </thead>
+                  <tbody>
+                    {rules.map((r) => (
+                      <tr key={r.gstin}>
+                        <td>{r.name}</td>
+                        <td>{r.gstin}</td>
+                        <td>
+                          {[r.firstCopyOnly && 'first copy only', r.noHeaderDiscount && 'no invoice discount', r.linesFromPrintedTaxable && 'line taxable as printed'].filter(Boolean).join(', ') || '—'}
+                        </td>
+                        <td style={{ maxWidth: 360 }}>{r.hint ? `${r.hint.slice(0, 120)}${r.hint.length > 120 ? '…' : ''}` : '—'}</td>
+                        <td>
+                          {r.id && <button className="btn btn-danger btn-sm" onClick={() => deleteRule(r.id)}>Remove</button>}
+                        </td>
+                      </tr>
+                    ))}
+                    {rules.length === 0 && <tr><td colSpan={5} style={{ color: 'var(--text-muted)' }}>No vendor rules.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ marginTop: 16, borderTop: '1px solid #eee', paddingTop: 12 }}>
+                <div className="field-label" style={{ marginBottom: 6 }}>Add or change a rule</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                  <input placeholder="Supplier GSTIN (15 characters)" maxLength={15} value={ruleForm.gstin} onChange={(e) => setRuleForm({ ...ruleForm, gstin: e.target.value.toUpperCase() })} style={{ ...inputSm, width: 220 }} />
+                  <input placeholder="Supplier name" maxLength={120} value={ruleForm.name} onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })} style={{ ...inputSm, width: 280 }} />
+                </div>
+                <textarea
+                  placeholder="Layout hint: how this supplier prints its invoice (optional)"
+                  maxLength={8000}
+                  rows={5}
+                  value={ruleForm.hint}
+                  onChange={(e) => setRuleForm({ ...ruleForm, hint: e.target.value })}
+                  style={{ width: '100%', maxWidth: 760, minHeight: 110, maxHeight: 320, overflowY: 'auto', resize: 'vertical', fontSize: 13, padding: 8, boxSizing: 'border-box' }}
+                />
+                <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', margin: '8px 0', fontSize: 13 }}>
+                  <label><input type="checkbox" checked={ruleForm.firstCopyOnly} onChange={(e) => setRuleForm({ ...ruleForm, firstCopyOnly: e.target.checked })} /> Read only the first copy</label>
+                  <label><input type="checkbox" checked={ruleForm.noHeaderDiscount} onChange={(e) => setRuleForm({ ...ruleForm, noHeaderDiscount: e.target.checked })} /> Ignore any invoice-level discount</label>
+                  <label><input type="checkbox" checked={ruleForm.linesFromPrintedTaxable} onChange={(e) => setRuleForm({ ...ruleForm, linesFromPrintedTaxable: e.target.checked })} /> Line taxable is the printed Taxable Value</label>
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <button className="btn btn-primary btn-sm" onClick={saveRule}>Save rule</button>
+                  {ruleMsg && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{ruleMsg}</span>}
+                </div>
               </div>
             </div>
           </>

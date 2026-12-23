@@ -118,6 +118,7 @@ export async function parseSouthWorkbook(buffer: Buffer): Promise<MergedInvoice[
       billToAddress: '',
       shipToAddress: '',
       invoiceLevelDiscount: '',
+      amountInWords: '',
       printedSubTotal: '',
       printedTotalQty: '',
       printedItemsTotal: '',

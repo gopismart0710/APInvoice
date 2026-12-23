@@ -34,9 +34,8 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
 
   let client = await prisma.client.findUnique({ where: { id: invoice.clientId } });
   if (!client) return NextResponse.json({ error: 'Client not found' }, { status: 404 });
-  const notesHint = client.extractionNotes?.trim()
-    ? `Notes from the client (apply in addition to the rules above; they never override the totals, copy or discount checks):\n${client.extractionNotes.trim()}`
-    : '';
+  // Client notes are switched off: vendor rules and the client's reading prompt cover this instead.
+  const notesHint = '';
 
   if (session.role !== 'SUPER_ADMIN') {
     client = await syncClientLifecycle(client);

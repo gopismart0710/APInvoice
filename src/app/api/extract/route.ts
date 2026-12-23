@@ -63,9 +63,8 @@ export async function POST(req: NextRequest) {
 
   let client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client) return NextResponse.json({ error: 'Unknown clientId' }, { status: 404 });
-  const notesHint = client.extractionNotes?.trim()
-    ? `Notes from the client (apply in addition to the rules above; they never override the totals, copy or discount checks):\n${client.extractionNotes.trim()}`
-    : '';
+  // Client notes are switched off: vendor rules and the client's reading prompt cover this instead.
+  const notesHint = '';
   // The client's own reading prompt (blank = built-in) and vendor rules (blank list = built-in defaults).
   const customPrompt = client.extractionPrompt?.trim() || undefined;
   const vendorRules = vendorRulesFromRows(await prisma.vendorRule.findMany({ where: { clientId } }));

@@ -21,6 +21,7 @@ export interface ExtractedLineItem {
   sgst: string;
   igst: string;
   total: string;
+  isCharge?: boolean;      // the reader marked this row as a charge (LineType "CHARGE"): packing, freight, platform charges
 }
 
 export interface ExtractedPage {
@@ -113,7 +114,7 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 - GST columns (CGST, SGST, IGST) are tax, never a discount. Do not put a GST amount in invoiceLevelDiscount.
 
 LINE ITEMS (every row in the item table on THIS page):
-- CHARGE ROWS: packing, forwarding, freight or courier charges printed in the tax area or below the goods rows (often beside OUTPUT CGST/SGST, with an HSN such as 9967xx and an amount) are LINE ITEMS: description = the printed text, qty 0, rate 0, taxable = the printed amount, gstRate = the GST % shown. Never put them into round off. Round off is only the small rounding figure.
+- CHARGE ROWS: packing, forwarding, freight, courier or platform charges printed in the tax area or below the goods rows (often beside OUTPUT CGST/SGST, or under the sub-total, with an HSN such as 9967xx and an amount) are LINE ITEMS: description = the printed text, taxable = the printed amount, gstRate = the GST % shown. Qty and rate are 0 unless a quantity is printed for that row. Never put them into round off. Round off is only the small rounding figure.
 - HSN-WISE TAX SUMMARY IS NOT LINE ITEMS: an HSN/SAC-wise tax analysis or tax summary table (columns such as HSN/SAC, Taxable Value, CGST, SGST, Total Tax) printed at the end of an invoice, or on its own page, is never goods. Do not output any of its rows as lineItems, even though each row has an HSN code and an amount. Use its Total row only for the invoice-level taxableAmount, cgst, sgst and igst.
 - E-WAY BILL PAGES: some invoices have an e-way bill printed in the same PDF (a page titled "e-Way Bill" with an e-way bill number, "Generated Date", "Valid Upto", "Approx Distance" and its own goods list). That page is NOT part of the invoice. On such a page return lineItems as an empty array [] and leave all header and total fields "", so its goods are never read as invoice lines.
 - lineItems: array of objects:
@@ -507,6 +508,7 @@ export function adaptCustomResponse(parsed: unknown): ExtractedPage {
       sgst: str(li.SGSTAmount, '0'),
       igst: str(li.IGSTAmount, '0'),
       total: str(li.LineTotal),
+      isCharge: str(li.LineType).trim().toUpperCase() === 'CHARGE',
     })),
   };
 }

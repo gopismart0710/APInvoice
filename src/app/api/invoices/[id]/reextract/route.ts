@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth';
 import { Prisma } from '@prisma/client';
 import { extractMultiPageInvoice, newUsageCollector, engineLabel } from '@/lib/extraction';
 import { vendorRulesFromRows } from '@/lib/vendor-rules';
+import { isChargeLine } from '@/lib/charge-line';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
@@ -116,6 +117,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       sgst: li.sgst,
       igst: li.igst,
       total: li.total,
+      isCharge: isChargeLine({ ...li, isCharge: li.isCharge }),
     }));
 
     const updated = await prisma.invoice.update({

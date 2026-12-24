@@ -9,6 +9,7 @@ import { pdfToPageImagesWithReport, singleImagePage } from '@/lib/pdf';
 import { firstCopyPageCount, pdfPageTexts } from '@/lib/pdf-text';
 import { parseNemaWorkbook } from '@/lib/nema-excel';
 import { parseSouthWorkbook } from '@/lib/south-excel';
+import { isChargeLine } from '@/lib/charge-line';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 import { effectivePartNoRule } from '@/lib/partNo';
@@ -292,6 +293,7 @@ export async function POST(req: NextRequest) {
       sgst: li.sgst,
       igst: li.igst,
       total: li.total,
+      isCharge: isChargeLine({ ...li, isCharge: li.isCharge }),
     }));
 
     // A re-upload of the same invoice number (e.g. pages uploaded one at a time by

@@ -636,9 +636,21 @@ export async function extractMultiPageInvoice(
   const isGrgInvoice = !!vendorRule?.noHeaderDiscount;
   const headerDiscount = isGrgInvoice ? '' : lastNonEmpty('invoiceLevelDiscount');
   const invoiceDiscount = num(headerDiscount);
-  const headerTaxable = printedItemsUsable
-    ? (printedItems - invoiceDiscount).toFixed(2)
-    : lastNonEmpty('taxableAmount');
+  // Lines that carry their own discount (total is gross, taxable is net): when the gross less the line
+  // discounts equals the taxable on each line, the header taxable is the sum of the line taxables.
+  // Without this the line discount was never taken off, and round-off absorbed it.
+  const lineDiscountTotal = kept.reduce((sum, li) => sum + num(li.discount), 0);
+  const lineTaxableSum = kept.reduce((sum, li) => sum + num(li.taxable), 0);
+  const lineNetUsable =
+    kept.length > 0 &&
+    lineDiscountTotal > 0 &&
+    kept.every((li) => li.taxable.trim() !== '') &&
+    Math.abs(keptAmount - lineDiscountTotal - lineTaxableSum) <= 1;
+  const headerTaxable = lineNetUsable
+    ? (lineTaxableSum - invoiceDiscount).toFixed(2)
+    : printedItemsUsable
+      ? (printedItems - invoiceDiscount).toFixed(2)
+      : lastNonEmpty('taxableAmount');
   // Round-off = total - taxable - GST. Anything over Rs 1 is flagged for review.
   const headerTax = ['cgst', 'sgst', 'igst'].reduce((sum, k) => sum + num(lastNonEmpty(k as keyof ExtractedPage)), 0);
   const roundOff = num(lastNonEmpty('totalAmount')) - num(headerTaxable) - headerTax;

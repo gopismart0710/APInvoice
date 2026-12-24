@@ -1,5 +1,6 @@
 import { resolveLineTaxes } from './line-tax';
 import { checkInvoiceDiscount } from './fidelity';
+import { isChargeLine } from './charge-line';
 import { GoogleGenAI, Type } from '@google/genai';
 
 // Separate Gemini key from Kanaku's — set GOOGLE_AI_API_KEY in TInvoice's own .env
@@ -672,13 +673,31 @@ export async function extractMultiPageInvoice(
     },
     rawLineItems,
   );
+  // A charge row (packing, freight, platform charges) often prints no tax or total of its own. When its
+  // taxable and GST rate are printed, its tax is taxable x rate, split as the invoice's tax is split
+  // (IGST, or CGST and SGST), so the line total is complete and the printed invoice tax still adds up.
+  const headerCgst = num(lastNonEmpty('cgst'));
+  const headerIgst = num(lastNonEmpty('igst'));
+  const fillChargeTax = <T extends (typeof rawLineItems)[number]>(li: T): T => {
+    if (!isChargeLine(li)) return li;
+    const taxable = num(li.taxable);
+    const rate = num(li.gstRate);
+    const hasTax = num(li.cgst) + num(li.sgst) + num(li.igst) > 0;
+    if (taxable <= 0 || rate <= 0 || hasTax || li.total.trim() !== '') return li;
+    if (headerIgst > 0 && headerCgst === 0) {
+      const igst = (Math.round((taxable * rate) / 100 * 100) / 100).toFixed(2);
+      return { ...li, cgst: '0.00', sgst: '0.00', igst, total: (taxable + Number(igst)).toFixed(2) };
+    }
+    const half = (Math.round((taxable * rate) / 200 * 100) / 100).toFixed(2);
+    return { ...li, cgst: half, sgst: half, igst: '0.00', total: (taxable + 2 * Number(half)).toFixed(2) };
+  };
   const lineItems = rawLineItems.map((li, i) => {
     const r = resolved.lines[i];
-    return {
+    return fillChargeTax({
       ...li,
       taxable: r ? r.taxable.toFixed(2) : li.taxable,
       discount: r && r.discount !== null && r.discount > 0 ? r.discount.toFixed(2) : '',
-    };
+    });
   });
   const layoutNote = resolved.layout;
   // Data-fidelity checkpoint: the invoice discount must be proven by the printed figures.

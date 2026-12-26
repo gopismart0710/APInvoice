@@ -1,6 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+
+/** SHA-256 of a file's bytes, as hex. Used to recognise a file that was already read. */
+async function sha256Hex(file: File): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { indianNumber } from '@/lib/format';
@@ -551,16 +557,51 @@ export default function Home() {
     let skipAll = false;
     const collected: Invoice[] = [];
     let stoppedAt = -1;
+
+    // Fingerprint each single-file job; files already saved are skipped without being read again
+    const fileHashes = new Map<File, string>();
+    for (const job of jobs) {
+      if (job.length === 1 && isPages(job[0])) fileHashes.set(job[0], await sha256Hex(job[0]));
+    }
+    let knownHashes = new Set<string>();
+    if (fileHashes.size > 0) {
+      try {
+        const res = await fetch('/api/invoices/known-files', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ clientId, hashes: [...fileHashes.values()] }),
+        });
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.known)) knownHashes = new Set<string>(data.known);
+      } catch {
+        // If the check fails, every file is read as before
+      }
+    }
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
       const label = job.map((f) => f.name).join(', ');
       if (jobs.length > 1) setBatchProgress(`${i + 1} of ${jobs.length}: ${label}`);
+      const fileHash = fileHashes.get(job[0]);
+      if (fileHash && knownHashes.has(fileHash)) {
+        skipped.push(`${label} (already saved)`);
+        continue;
+      }
       const files = await Promise.all(
         job.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
       );
+      const countBefore = collected.length;
       const result = await submitExtract(files, label, false, collected, skipAll);
       if (result === null) {
         saved.push(label);
+        // One invoice from this file: record its fingerprint so a re-upload skips it
+        if (fileHash && collected.length === countBefore + 1) {
+          const saved1 = collected[collected.length - 1];
+          void fetch(`/api/invoices/${saved1.id}/fingerprint`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sha256: fileHash }),
+          });
+        }
       } else if (result === 'duplicate') {
         if (jobs.length === 1) {
           // One file: the prompt is open and the user confirms or cancels it there, as before

@@ -260,6 +260,7 @@ model Invoice {
 
   sourceFileUrl     String?                              // scanned copy, for approval side-by-side view
   sourceFileName    String?                              // original filename as uploaded, so staff can cross-check the right file was picked
+  sourceFileSha256  String?                              // SHA-256 of the uploaded file's bytes; a re-upload of the same file is skipped without a read
   pageCount         Int             @default(1)
   reconcileNotes    Json?                                // log of automatic 6/8 corrections and totals check
   rawResponse       Json?                                // the reader's full reply for this document, per page

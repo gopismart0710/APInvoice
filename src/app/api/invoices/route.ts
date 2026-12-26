@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
   if (session.role === 'SCANNER') {
     const mine = await prisma.invoice.findMany({
       where: { clientId, capturedById: session.userId },
-      select: { id: true, invoiceNumber: true, status: true, createdAt: true, pageCount: true },
+      select: { id: true, invoiceNumber: true, status: true, createdAt: true, extractedAt: true, pageCount: true },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });

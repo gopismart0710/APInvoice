@@ -124,6 +124,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       where: { id: invoice.id },
       data: {
         extractedBy: engineLabel(usage.engines),
+        extractedAt: new Date(),
         rawResponse: merged.rawResponse ? (merged.rawResponse as Prisma.InputJsonValue) : Prisma.DbNull,
         invoiceNumber,
         vendorId: vendor?.id ?? null,

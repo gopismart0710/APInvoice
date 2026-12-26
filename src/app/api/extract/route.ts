@@ -270,6 +270,7 @@ export async function POST(req: NextRequest) {
       rawResponse: merged.rawResponse ? (merged.rawResponse as Prisma.InputJsonValue) : Prisma.DbNull,
       pdfFontWarning: fontProblem,
       extractedBy: engineLabel(usage.engines),
+      extractedAt: new Date(),
       status: client!.requiresApproval ? ('PENDING_REVIEW' as const) : ('APPROVED' as const),
     };
     const lineItemRows = merged.lineItems.map((li, idx) => ({

@@ -249,6 +249,7 @@ model Invoice {
   approvedBy        String?
   approvedAt        DateTime?
   exportedAt        DateTime?                             // first time the invoice was exported (Excel download or ERP push)
+  extractedAt       DateTime?                             // when the AI last read this invoice (extract or re-extract); shown as "Read by Claude · time"
   grpoDocEntry      Int?                                  // SAP draft GRPO DocEntry, once pushed
   grpoDocNum        String?                               // SAP draft GRPO DocNum, once pushed
   grpoPushedAt      DateTime?                             // when the draft was pushed (blocks a second push)

@@ -38,6 +38,7 @@ interface Invoice {
   id: string;
   invoiceNumber: string;
   extractedBy?: string | null;
+  extractedAt?: string | null;
   invoiceDate: string | null;
   buyerGstin?: string | null;
   poNumber: string | null;
@@ -194,6 +195,15 @@ function VendorPicker({ invoiceId, clientId, onDone, onCancel }: {
       )}
     </div>
   );
+}
+
+/** When the AI last read the invoice, in Indian time, e.g. 26 Dec 2026, 09:28 am. Falls back to the first save for older invoices. */
+function fmtReadTime(extractedAt: string | null | undefined, createdAt: string | null | undefined): string {
+  const iso = extractedAt ?? createdAt;
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('en-IN', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata',
+  });
 }
 
 /** Indian digit grouping with two decimals, e.g. 4,48,077.00 */
@@ -1224,7 +1234,7 @@ export default function Home() {
                     <td>
                       {inv.invoiceNumber}
                       {inv.extractedBy && (
-                        <div style={{ fontSize: 11, color: inv.extractedBy.includes('Claude') ? '#7a3fb0' : '#1a73e8' }}>Read by {inv.extractedBy}</div>
+                        <div style={{ fontSize: 11, color: inv.extractedBy.includes('Claude') ? '#7a3fb0' : '#1a73e8' }}>Read by {inv.extractedBy}{fmtReadTime(inv.extractedAt, inv.createdAt) ? ` · ${fmtReadTime(inv.extractedAt, inv.createdAt)}` : ''}</div>
                       )}
                       {inv.sourceFileName && (
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{inv.sourceFileName}</div>
@@ -1300,7 +1310,7 @@ export default function Home() {
               <div>
                 <h2 style={{ margin: 0 }}>Invoice {selected.invoiceNumber}</h2>
                 {selected.extractedBy && (
-                  <div style={{ fontSize: 11, color: selected.extractedBy.includes('Claude') ? '#7a3fb0' : '#1a73e8' }}>Read by {selected.extractedBy}</div>
+                  <div style={{ fontSize: 11, color: selected.extractedBy.includes('Claude') ? '#7a3fb0' : '#1a73e8' }}>Read by {selected.extractedBy}{fmtReadTime(selected.extractedAt, selected.createdAt) ? ` · ${fmtReadTime(selected.extractedAt, selected.createdAt)}` : ''}</div>
                 )}
                 <span className={`badge ${STATUS_CLASS[selected.status]}`}>{STATUS_LABEL[selected.status]}</span>
                 {selected.pageCount > 1 && <span style={{ marginLeft: 8, fontSize: 12, color: 'var(--text-muted)' }}>{selected.pageCount} pages</span>}

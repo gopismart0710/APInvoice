@@ -45,6 +45,8 @@ interface Invoice {
   vendorGstin: string | null;
   billToAddress: string | null;
   shipToAddress: string | null;
+  irn?: string | null;
+  ewayBillNo?: string | null;
   buyerGstinMatched: boolean | null;
   taxableAmount: string | null;
   cgst: string | null;
@@ -1491,6 +1493,8 @@ export default function Home() {
               })()}
               <div><div className="field-label">Bill To</div><div className="field-value" style={{ fontSize: 13 }}>{selected.billToAddress || '—'}</div></div>
               <div><div className="field-label">Ship To</div><div className="field-value" style={{ fontSize: 13 }}>{selected.shipToAddress || '—'}</div></div>
+              <div><div className="field-label">IRN</div><div className="field-value" style={{ fontSize: 13, wordBreak: 'break-all' }}>{selected.irn || '—'}</div></div>
+              <div><div className="field-label">E-way bill no.</div><div className="field-value">{selected.ewayBillNo || '—'}</div></div>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

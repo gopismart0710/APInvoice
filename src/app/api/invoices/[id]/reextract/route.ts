@@ -135,6 +135,8 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
         buyerGstinMatched: client.gstin ? crossCheckBuyerGstin(merged.buyerGstin, client.gstin) : null,
         billToAddress: merged.billToAddress,
         shipToAddress: merged.shipToAddress,
+        irn: merged.irn || null,
+        ewayBillNo: merged.ewayBillNo || null,
         taxableAmount: merged.taxableAmount,
         cgst: merged.cgst,
         sgst: merged.sgst,

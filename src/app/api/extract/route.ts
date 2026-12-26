@@ -255,6 +255,8 @@ export async function POST(req: NextRequest) {
       buyerGstinMatched: gstinMatch,
       billToAddress: merged.billToAddress,
       shipToAddress: merged.shipToAddress,
+      irn: merged.irn || null,
+      ewayBillNo: merged.ewayBillNo || null,
       taxableAmount: merged.taxableAmount,
       cgst: merged.cgst,
       sgst: merged.sgst,

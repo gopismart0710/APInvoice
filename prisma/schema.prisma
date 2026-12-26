@@ -236,6 +236,8 @@ model Invoice {
   buyerGstin        String?
   billToAddress     String?                              // recipient's billing address, as printed
   shipToAddress     String?                              // delivery address, as printed (often same as bill-to)
+  irn               String?                              // IRN printed on the invoice header
+  ewayBillNo        String?                              // e-way bill number printed on the invoice header
   buyerGstinMatched Boolean?                            // Q3: cross-check of our own GST number in the invoice
   taxableAmount     String?
   cgst              String?

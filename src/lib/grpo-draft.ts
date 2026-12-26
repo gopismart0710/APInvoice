@@ -35,6 +35,8 @@ type InvoiceForDraft = {
   vendorGstin: string | null;
   invoiceLevelDiscount: string | null;
   totalAmount: string | null;
+  irn?: string | null;
+  ewayBillNo?: string | null;
   cgst: string | null;
   sgst: string | null;
   igst: string | null;
@@ -78,6 +80,8 @@ export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
     vendorName: inv.vendor?.name ?? null,
     vendorGstin: inv.vendorGstin ?? null,
     vendorInvoiceNo: inv.invoiceNumber,
+    U_IRN: inv.irn?.trim() || '',
+    U_EWBNo: inv.ewayBillNo?.trim() || '',
     invoiceDate: isoDate(inv.invoiceDate),
     invoiceLevelDiscount: num(inv.invoiceLevelDiscount) ?? 0,
     invoiceTotal: num(inv.totalAmount),

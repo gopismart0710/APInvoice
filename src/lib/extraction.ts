@@ -37,6 +37,8 @@ export interface ExtractedPage {
   buyerGstin: string;
   billToAddress: string;   // recipient's billing address, as printed
   shipToAddress: string;   // delivery address, as printed (often identical to bill-to)
+  irn?: string;            // IRN (e-invoice reference number) printed on the invoice header, "" if none
+  ewayBillNo?: string;     // e-way bill number printed on the invoice header, "" if none
   invoiceLevelDiscount: string;  // "" if discount is line-item wise instead
   printedSubTotal: string;       // Sub Total as printed, before tax and discount. "" if not printed
   amountInWords: string;          // amount in words as printed under the totals. "" if not printed
@@ -106,6 +108,8 @@ HEADER (leave "" if not present on THIS page — continuation pages often omit t
 - buyerGstin (recipient's GSTIN — used to cross-check against our own company's GSTIN)
 - billToAddress: the "Bill To" address block, as printed (may be labeled "Billed to", "Invoice to", "Customer Address", etc.)
 - shipToAddress: the "Ship To"/"Delivered To" address block, as printed. Often identical to billToAddress — capture it separately anyway rather than assuming they match.
+- irn: the IRN (Invoice Reference Number, a long 64-character code, usually printed near the QR code and labelled "IRN"), copied exactly. Leave "" if not printed.
+- ewayBillNo: the e-way bill number (usually 12 digits, labelled "E-Way Bill No", "EWB No" or "E-Way Bill Number") printed on the invoice header, copied exactly. Leave "" if not printed. Take it from the invoice header only; the separate e-way bill page is described below.
 - invoiceLevelDiscount: a discount amount that applies to the WHOLE invoice, if stated as a single line (e.g. "Trade Discount: 500"). A deduction printed in the totals block as "Discount Allowed", "Less: Discount" or "(-) Discount" counts too: give its amount as a positive number (e.g. "(-)10,283.12" gives "10283.12"). Leave "" if discount is only ever shown per line item instead.
 - printedSubTotal: the Sub Total / Total before tax as printed on the invoice, copied exactly. Leave "" if not printed. Never calculate it.
 - amountInWords: the amount in words printed under the totals (e.g. "INR Fifteen Thousand One and Eight paise Only"), copied exactly. Leave "" if not printed.
@@ -170,6 +174,8 @@ const RESPONSE_SCHEMA = {
     buyerGstin: { type: Type.STRING },
     billToAddress: { type: Type.STRING },
     shipToAddress: { type: Type.STRING },
+    irn: { type: Type.STRING },
+    ewayBillNo: { type: Type.STRING },
     invoiceLevelDiscount: { type: Type.STRING },
     printedSubTotal: { type: Type.STRING },
     amountInWords: { type: Type.STRING },
@@ -412,6 +418,8 @@ export async function extractPage(
     buyerGstin: str(parsed.buyerGstin),
     billToAddress: str(parsed.billToAddress),
     shipToAddress: str(parsed.shipToAddress),
+    irn: str(parsed.irn),
+    ewayBillNo: str(parsed.ewayBillNo),
     invoiceLevelDiscount: str(parsed.invoiceLevelDiscount),
     printedSubTotal: str(parsed.printedSubTotal),
     amountInWords: str(parsed.amountInWords),
@@ -771,6 +779,8 @@ export async function extractMultiPageInvoice(
     buyerGstin: firstNonEmpty('buyerGstin'),
     billToAddress: firstNonEmpty('billToAddress'),
     shipToAddress: firstNonEmpty('shipToAddress'),
+    irn: firstNonEmpty('irn'),
+    ewayBillNo: firstNonEmpty('ewayBillNo'),
     invoiceLevelDiscount: fid.discount,
     printedSubTotal: lastNonEmpty('printedSubTotal'),
     printedTotalQty: lastNonEmpty('printedTotalQty'),

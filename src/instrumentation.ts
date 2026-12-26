@@ -6,5 +6,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { startVendorSync } = await import('./instrumentation-node');
     startVendorSync();
+    // A batch upload that was still being read when the app stopped carries on from where it left off
+    const { runUploadJobs } = await import('./lib/upload-jobs');
+    void runUploadJobs();
   }
 }

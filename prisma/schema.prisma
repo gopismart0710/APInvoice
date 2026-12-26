@@ -404,3 +404,33 @@ model VendorRule {
 
   @@unique([clientId, gstin])
 }
+
+// A batch upload (zip or several files) read by the server in the background, one file at a time.
+// Each file's bytes are kept only until it has been read, then cleared (data = null).
+model UploadJob {
+  id         String          @id @default(cuid())
+  clientId   String
+  userId     String?
+  role       String
+  status     String          // RUNNING | DONE
+  createdAt  DateTime        @default(now())
+  finishedAt DateTime?
+  files      UploadJobFile[]
+
+  @@index([status])
+}
+
+model UploadJobFile {
+  id         String    @id @default(cuid())
+  jobId      String
+  job        UploadJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  seq        Int
+  name       String
+  sha256     String?
+  status     String    // WAITING | READING | SAVED | SKIPPED | DUPLICATE | FAILED
+  detail     String?
+  invoiceIds String[]  @default([])
+  data       Bytes?    // JSON: { parts: [{ base64, mimeType }] } until read
+
+  @@index([jobId, seq])
+}

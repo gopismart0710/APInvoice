@@ -587,6 +587,102 @@ export default function Home() {
     return { files, skipped };
   };
 
+  // A batch is read on the server in the background. This screen only sends it and follows its progress.
+  const batchStatus = (s: string): BatchRowStatus => s.toLowerCase() as BatchRowStatus;
+
+  const finishServerBatch = (job: { invoices: Invoice[]; files: { status: string; name: string; detail: string | null }[] }, zipNotes: string[]) => {
+    setBatchProgress(null);
+    setBatchLive([]);
+    setBatchLiveInvoices([]);
+    setUploading(false);
+    // One row per invoice number (the same number twice in a batch counts once)
+    const byNumber = new Map<string, Invoice>();
+    for (const inv of job.invoices) if (!byNumber.has(inv.invoiceNumber)) byNumber.set(inv.invoiceNumber, inv);
+    const notes: string[] = [...zipNotes];
+    for (const f of job.files) {
+      if (f.status === 'FAILED') notes.push(`Failed: ${f.name}: ${f.detail ?? 'not saved'}`);
+      else if (f.status === 'SAVED' && f.detail?.includes('not saved')) notes.push(`${f.name}: ${f.detail}`);
+    }
+    const skipped = job.files
+      .filter((f) => f.status === 'SKIPPED' || f.status === 'DUPLICATE')
+      .map((f) => (f.status === 'SKIPPED' ? `${f.name} (already saved)` : `${f.name} (${f.detail ?? 'duplicate'})`));
+    const abstract = { invoices: [...byNumber.values()], notes, skipped };
+    setBatchAbstract(abstract);
+    setLastAbstract(abstract);
+    if (clientId) void loadInvoices(clientId);
+  };
+
+  // Polls a server batch every 2 seconds until it is done. Closing the page does not stop the server.
+  const followServerBatch = (jobId: string, zipNotes: string[]) => {
+    const tick = async () => {
+      try {
+        const res = await fetch(`/api/uploads/${jobId}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        const job = await res.json();
+        setBatchLive(job.files.map((f: { name: string; status: string; detail: string | null }) => ({
+          name: f.name,
+          status: batchStatus(f.status),
+          detail: f.detail ?? undefined,
+        })));
+        setBatchLiveInvoices(job.invoices);
+        const done = job.files.filter((f: { status: string }) => f.status !== 'WAITING' && f.status !== 'READING').length;
+        const reading = job.files.find((f: { status: string }) => f.status === 'READING');
+        setBatchProgress(reading ? `${done + 1} of ${job.files.length}: ${reading.name}` : `${done} of ${job.files.length}`);
+        if (job.status === 'DONE') return finishServerBatch(job, zipNotes);
+      } catch {
+        // A failed check is tried again on the next tick
+      }
+      setTimeout(tick, 2000);
+    };
+    void tick();
+  };
+
+  const startServerBatch = async (jobs: File[][], zipNotes: string[], shas: (string | null)[]) => {
+    if (!clientId) return;
+    setUploading(true);
+    setUploadError(null);
+    setBatchLive(jobs.map((j) => ({ name: j.map((f) => f.name).join(', '), status: 'waiting' as BatchRowStatus })));
+    setBatchLiveInvoices([]);
+    setBatchProgress(`0 of ${jobs.length}`);
+    try {
+      const rows = await Promise.all(
+        jobs.map(async (job, i) => ({
+          name: job.map((f) => f.name).join(', '),
+          sha256: shas[i],
+          parts: await Promise.all(job.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type }))),
+        })),
+      );
+      const res = await fetch('/api/uploads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId, rows }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? 'Upload failed');
+      followServerBatch(data.jobId, zipNotes);
+    } catch (err) {
+      setUploading(false);
+      setBatchLive([]);
+      setBatchProgress(null);
+      setUploadError(err instanceof Error ? err.message : 'Upload failed');
+    }
+  };
+
+  // If a batch is still being read when the page opens (for example after a reload), follow it
+  useEffect(() => {
+    if (!clientId) return;
+    fetch('/api/uploads', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.jobId) {
+          setUploading(true);
+          followServerBatch(d.jobId, []);
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientId]);
+
   const handleFiles = async (incoming: File[]) => {
     if (!clientId) { setUploadError('No client selected'); return; }
     if (incoming.length === 0) return;
@@ -618,6 +714,13 @@ export default function Home() {
     const jobs: File[][] = fileList.filter(isPages).map((f) => [f]);
     const images = fileList.filter((f) => !isPages(f));
     if (images.length > 0) jobs.push(images);
+
+    // A batch (zip or several files) is read on the server in the background; this screen follows it
+    if (jobs.length > 1) {
+      const shas = await Promise.all(jobs.map(async (job) => (job.length === 1 && isPages(job[0]) ? sha256Hex(job[0]) : null)));
+      await startServerBatch(jobs, zipNotes, shas);
+      return;
+    }
 
     const saved: string[] = [];
     const failed: string[] = [];

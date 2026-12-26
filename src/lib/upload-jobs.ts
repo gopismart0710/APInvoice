@@ -64,6 +64,7 @@ async function setRow(id: string, status: string, detail: string | null, invoice
 
 async function processRow(clientId: string, session: SessionPayload, row: FileRow): Promise<void> {
   await prisma.uploadJobFile.update({ where: { id: row.id }, data: { status: 'READING' } });
+  const earlyIds: string[] = []; // invoices already saved from this file (kept if a later step fails)
   try {
     // 1. Already saved? Skip without reading.
     if (row.sha256) {
@@ -71,7 +72,7 @@ async function processRow(clientId: string, session: SessionPayload, row: FileRo
       if (known) return await setRow(row.id, 'SKIPPED', 'already saved', [known.id]);
     }
 
-    // 2. Read it with the normal pipeline.
+    // 2. Read it with the normal pipeline. Each invoice goes on the list as soon as it is saved.
     const { parts } = JSON.parse(Buffer.from(row.data ?? []).toString('utf8')) as { parts: Part[] };
     const res = await extractForSession(session, {
       clientId,
@@ -79,6 +80,10 @@ async function processRow(clientId: string, session: SessionPayload, row: FileRo
       fileName: row.name,
       confirmDuplicate: false,
       deferItemMatch: true,
+      onSaved: async (invoiceId: string) => {
+        earlyIds.push(invoiceId);
+        await prisma.uploadJobFile.update({ where: { id: row.id }, data: { status: 'SAVED', invoiceIds: [...earlyIds] } });
+      },
     });
     const data = await res.json();
 
@@ -109,6 +114,6 @@ async function processRow(clientId: string, session: SessionPayload, row: FileRo
     return await setRow(row.id, 'FAILED', reasons.length ? `${message}: ${reasons.join('; ')}` : message);
   } catch (err) {
     console.error('[upload-jobs] file failed:', row.name, err);
-    await setRow(row.id, 'FAILED', err instanceof Error ? err.message : String(err));
+    await setRow(row.id, 'FAILED', err instanceof Error ? err.message : String(err), earlyIds);
   }
 }

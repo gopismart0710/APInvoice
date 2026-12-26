@@ -309,6 +309,14 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
       create: { clientId, invoiceNumber, ...sharedFields, capturedById: session?.userId ?? null, lineItems: { create: lineItemRows } },
       include: { lineItems: true, vendor: true },
     });
+    // A batch shows the invoice in its list as soon as it is saved (page images follow below)
+    if (typeof body.onSaved === 'function') {
+      try {
+        await body.onSaved(invoice.id);
+      } catch (e) {
+        console.error('[extract] onSaved failed', e); // never fail the upload over the list update
+      }
+    }
     // In a batch, auto-push waits until the items are matched (matchInvoiceItems pushes it then)
     if (invoice.status === 'APPROVED' && !body.deferItemMatch) void autoPushGrpo(invoice.id);
 

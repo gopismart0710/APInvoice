@@ -566,7 +566,7 @@ export default function Home() {
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
   const [batchAbstract, setBatchAbstract] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[] } | null>(null);
   // The finished batch, shown on the page below the live list (not in a popup)
-  const [batchDone, setBatchDone] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[] } | null>(null);
+  const [batchDone, setBatchDone] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[]; alreadySaved: number } | null>(null);
   // The last abstract of this page session, so it can be opened again after it is closed
   const [lastAbstract, setLastAbstract] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[] } | null>(null);
 
@@ -613,7 +613,9 @@ export default function Home() {
     const skipped = job.files
       .filter((f) => (f.status === 'SKIPPED' || f.status === 'DUPLICATE') && !(f.invoiceIds?.length))
       .map((f) => `${f.name} (${f.detail ?? 'already on file'})`);
-    const abstract = { invoices: [...byNumber.values()], notes, skipped };
+    // Files whose invoice was already saved (same file uploaded again) are counted, not read again
+    const alreadySaved = job.files.filter((f) => f.status === 'SKIPPED').length;
+    const abstract = { invoices: [...byNumber.values()], notes, skipped, alreadySaved };
     setBatchDone(abstract);
     setLastAbstract(abstract);
     if (clientId) void loadInvoices(clientId);
@@ -1232,6 +1234,11 @@ export default function Home() {
                 {batchDone.notes.length > 0 && (
                   <div style={{ fontSize: 13, color: '#b42318', margin: '8px 0' }}>
                     {batchDone.notes.map((n, i) => <div key={i}>• {n}</div>)}
+                  </div>
+                )}
+                {batchDone.alreadySaved > 0 && (
+                  <div style={{ fontSize: 13, color: '#667085', margin: '8px 0' }}>
+                    {batchDone.alreadySaved} file(s) were already saved, so they were not read again. Their invoices are in the list below.
                   </div>
                 )}
                 {batchDone.skipped.length > 0 && (

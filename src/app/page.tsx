@@ -1445,7 +1445,12 @@ export default function Home() {
                 const lineTaxable = r2(lines.reduce((sum, li) => sum + num(li.taxable), 0));
                 const lineDiscount = r2(lines.reduce((sum, li) => sum + num(li.discount), 0));
                 const invDiscount = r2(num((selected as unknown as { invoiceLevelDiscount?: string | null }).invoiceLevelDiscount));
-                const taxable = r2(lineTaxable - invDiscount);
+                // Taxable is the stored invoice taxable, as extracted. The line taxables are already net of the
+                // discount, so the discount is not taken off them again.
+                const storedTaxable = num(selected.taxableAmount);
+                const taxable = storedTaxable > 0 ? r2(storedTaxable) : r2(lineTaxable - invDiscount);
+                // The printed document discount is shown once. Line discounts are shown only when the invoice has no document discount.
+                const discountShown = invDiscount > 0 ? invDiscount : lineDiscount;
                 const cgst = num(selected.cgst), sgst = num(selected.sgst), igst = num(selected.igst);
                 const tax = r2(cgst + sgst + igst);
                 const grand = r2(taxable + tax);
@@ -1460,7 +1465,7 @@ export default function Home() {
                 return (
                   <>
                     <div><div className="field-label">Rate</div><div className="field-value">{rateLabel}</div></div>
-                    <div><div className="field-label">Discount</div><div className="field-value">{inr(r2(lineDiscount + invDiscount))}</div></div>
+                    <div><div className="field-label">Discount</div><div className="field-value">{inr(discountShown)}</div></div>
                     <div><div className="field-label">Taxable</div><div className="field-value">{inr(taxable)}</div></div>
                     <div><div className="field-label">Tax (CGST + SGST + IGST)</div><div className="field-value">{inr(tax)}</div><div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{inr(cgst)} + {inr(sgst)} + {inr(igst)}</div></div>
                     <div><div className="field-label">Round off</div><div className="field-value">{inr(roundOff)}</div></div>

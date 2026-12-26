@@ -632,6 +632,7 @@ export default function Home() {
         const done = job.files.filter((f: { status: string }) => f.status !== 'WAITING' && f.status !== 'READING').length;
         const reading = job.files.find((f: { status: string }) => f.status === 'READING');
         setBatchProgress(reading ? `${done + 1} of ${job.files.length}: ${reading.name}` : `${done} of ${job.files.length}`);
+        if (job.status === 'MAPPING') setBatchProgress('Matching items to the item list…');
         if (job.status === 'DONE') return finishServerBatch(job, zipNotes);
       } catch {
         // A failed check is tried again on the next tick

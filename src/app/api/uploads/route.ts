@@ -58,7 +58,8 @@ export async function POST(req: NextRequest) {
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-  const where = session.role === 'SUPER_ADMIN' ? { status: 'RUNNING' } : { status: 'RUNNING', clientId: session.clientId ?? '' };
+  const active = { status: { in: ['RUNNING', 'MAPPING'] } };
+  const where = session.role === 'SUPER_ADMIN' ? active : { ...active, clientId: session.clientId ?? '' };
   const job = await prisma.uploadJob.findFirst({ where, orderBy: { createdAt: 'desc' }, select: { id: true } });
   return NextResponse.json({ jobId: job?.id ?? null }, { headers: { 'Cache-Control': 'no-store' } });
 }

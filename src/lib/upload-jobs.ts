@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma';
-import { extractForSession } from '@/lib/extract-invoice';
+import { extractForSession, matchInvoiceItems } from '@/lib/extract-invoice';
 import type { SessionPayload } from '@/lib/auth';
 
 /**
@@ -21,7 +21,7 @@ export async function runUploadJobs(): Promise<void> {
   running = true;
   try {
     for (;;) {
-      const job = await prisma.uploadJob.findFirst({ where: { status: 'RUNNING' }, orderBy: { createdAt: 'asc' } });
+      const job = await prisma.uploadJob.findFirst({ where: { status: { in: ['RUNNING', 'MAPPING'] } }, orderBy: { createdAt: 'asc' } });
       if (!job) break;
       await runJob(job.id);
     }
@@ -43,6 +43,17 @@ async function runJob(jobId: string): Promise<void> {
     })) as FileRow | null;
     if (!row) break;
     await processRow(job.clientId, session, row);
+  }
+  // Last step: match the items of every invoice saved in this batch, then the batch is done
+  await prisma.uploadJob.update({ where: { id: jobId }, data: { status: 'MAPPING' } });
+  const saved = (await prisma.uploadJobFile.findMany({ where: { jobId, status: 'SAVED' }, select: { invoiceIds: true } })) as { invoiceIds: string[] }[];
+  const ids: string[] = [...new Set(saved.flatMap((f: { invoiceIds: string[] }) => f.invoiceIds))];
+  for (const id of ids) {
+    try {
+      await matchInvoiceItems(id);
+    } catch (err) {
+      console.error('[upload-jobs] item mapping failed:', id, err);
+    }
   }
   await prisma.uploadJob.update({ where: { id: jobId }, data: { status: 'DONE', finishedAt: new Date() } });
 }
@@ -67,6 +78,7 @@ async function processRow(clientId: string, session: SessionPayload, row: FileRo
       files: parts,
       fileName: row.name,
       confirmDuplicate: false,
+      deferItemMatch: true,
     });
     const data = await res.json();
 

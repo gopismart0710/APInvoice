@@ -176,11 +176,14 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
     const ownForCheck = ownGstin || client!.gstin || '';
     const gstinMatch = ownForCheck ? crossCheckBuyerGstin(merged.buyerGstin, ownForCheck) : null;
 
-    const matchedLineItems = await matchLineItems(
-      clientId,
-      merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
-      effectivePartNoRule(vendor),
-    );
+    // A batch matches its items as a last step (see matchInvoiceItems), so reading is not held up here
+    const matchedLineItems = body.deferItemMatch
+      ? []
+      : await matchLineItems(
+          clientId,
+          merged.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
+          effectivePartNoRule(vendor),
+        );
 
     const invoiceNumber = merged.invoiceNumber || `UNREAD-INVOICE-NO-${Date.now()}`;
 
@@ -306,7 +309,8 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
       create: { clientId, invoiceNumber, ...sharedFields, capturedById: session?.userId ?? null, lineItems: { create: lineItemRows } },
       include: { lineItems: true, vendor: true },
     });
-    if (invoice.status === 'APPROVED') void autoPushGrpo(invoice.id);
+    // In a batch, auto-push waits until the items are matched (matchInvoiceItems pushes it then)
+    if (invoice.status === 'APPROVED' && !body.deferItemMatch) void autoPushGrpo(invoice.id);
 
     // Keep the scanned page image(s) so staff can compare against the original until the
     // invoice is exported (they're deleted on export). Replaces any from an earlier upload.
@@ -458,4 +462,36 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
     console.error('[extract]', err);
     return NextResponse.json({ error: 'Extraction failed', detail: String(err) }, { status: 500 });
   }
+}
+
+/**
+ * Item mapping for an invoice that is already saved: matches each line to the item list and stores
+ * the result on the line. A batch runs this as its last step. Auto-push (if on) follows it.
+ */
+export async function matchInvoiceItems(invoiceId: string): Promise<void> {
+  const invoice = await prisma.invoice.findUnique({
+    where: { id: invoiceId },
+    include: { vendor: true, lineItems: { orderBy: { lineNo: 'asc' } } },
+  });
+  if (!invoice) return;
+  const matched = await matchLineItems(
+    invoice.clientId,
+    invoice.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
+    effectivePartNoRule(invoice.vendor),
+  );
+  await prisma.$transaction(
+    invoice.lineItems.map((li, idx) =>
+      prisma.lineItem.update({
+        where: { id: li.id },
+        data: {
+          matchedInternalCode: matched[idx]?.internalCode,
+          matched: matched[idx]?.matched ?? false,
+          matchStatus: matched[idx]?.matchStatus,
+          matchReason: matched[idx]?.matchReason ?? null,
+          matchOptions: (matched[idx]?.matchOptions ?? undefined) as any,
+        },
+      }),
+    ),
+  );
+  if (invoice.status === 'APPROVED') void autoPushGrpo(invoice.id);
 }

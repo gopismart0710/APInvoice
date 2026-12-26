@@ -106,17 +106,43 @@ function VendorPicker({ invoiceId, clientId, onDone, onCancel }: {
   }, [clientId]);
 
   const term = q.trim().toLowerCase();
-  const shown = term.length < 2
-    ? []
-    : vendors.filter((v) => `${v.name} ${v.gstin} ${v.vendorCode ?? ''}`.toLowerCase().includes(term)).slice(0, 15);
+  const [erpHits, setErpHits] = useState<{ vendorCode: string; vendorName: string; gstin: string }[]>([]);
 
-  const pick = async (vendorId: string) => {
+  // The ERP vendor master copy: searched on the server, so every ERP vendor is findable
+  useEffect(() => {
+    if (term.length < 2) { setErpHits([]); return; }
+    const t = setTimeout(() => {
+      fetch(`/api/erp-vendors?clientId=${encodeURIComponent(clientId)}&q=${encodeURIComponent(q.trim())}`)
+        .then((r) => r.json())
+        .then((d) => setErpHits(d.vendors ?? []))
+        .catch(() => setErpHits([]));
+    }, 200);
+    return () => clearTimeout(t);
+  }, [q, clientId]);
+
+  type Shown = { key: string; name: string; gstin: string; vendorCode: string | null; go: () => void };
+  const erpShown: Shown[] = erpHits.map((h) => ({
+    key: `erp-${h.vendorCode}-${h.gstin}`,
+    name: h.vendorName,
+    gstin: h.gstin,
+    vendorCode: h.vendorCode,
+    go: () => pickErp(h.vendorCode, h.gstin),
+  }));
+  const erpGstins = new Set(erpHits.map((h) => h.gstin));
+  const localShown: Shown[] = term.length < 2
+    ? []
+    : vendors
+        .filter((v) => `${v.name} ${v.gstin} ${v.vendorCode ?? ''}`.toLowerCase().includes(term) && !erpGstins.has(v.gstin))
+        .map((v) => ({ key: `local-${v.id}`, name: v.name, gstin: v.gstin, vendorCode: v.vendorCode, go: () => pick(v.id) }));
+  const shown: Shown[] = [...erpShown, ...localShown].slice(0, 30);
+
+  const send = async (body: Record<string, unknown>) => {
     setBusy(true);
     setErr(null);
     const res = await fetch(`/api/invoices/${invoiceId}/vendor`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ vendorId }),
+      body: JSON.stringify(body),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
@@ -126,6 +152,8 @@ function VendorPicker({ invoiceId, clientId, onDone, onCancel }: {
     }
     onDone(data.invoice);
   };
+  const pick = (vendorId: string) => send({ vendorId });
+  const pickErp = (erpVendorCode: string, gstin: string) => send({ erpVendorCode, gstin });
 
   return (
     <div style={{ border: '1px solid #d0d5dd', borderRadius: 8, padding: 10 }}>
@@ -144,12 +172,12 @@ function VendorPicker({ invoiceId, clientId, onDone, onCancel }: {
       {shown.length > 0 && (
         <div style={{ marginTop: 8, maxHeight: 240, overflowY: 'auto' }}>
           {shown.map((v) => (
-            <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 4px', borderTop: '1px solid #eaecf0', fontSize: 13 }}>
+            <div key={v.key} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '6px 4px', borderTop: '1px solid #eaecf0', fontSize: 13 }}>
               <div>
                 <div style={{ fontWeight: 600 }}>{v.name}</div>
-                <div style={{ color: 'var(--text-muted)' }}>{v.gstin}{v.vendorCode ? ` · ${v.vendorCode}` : ' · no vendor code'}</div>
+                <div style={{ color: 'var(--text-muted)' }}>{v.gstin || 'no GSTIN in ERP'}{v.vendorCode ? ` · ${v.vendorCode}` : ' · no vendor code'}</div>
               </div>
-              <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => pick(v.id)}>Select</button>
+              <button className="btn btn-sm btn-primary" disabled={busy || !v.gstin} onClick={v.go}>Select</button>
             </div>
           ))}
         </div>

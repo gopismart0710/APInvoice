@@ -24,10 +24,31 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
   const body = await req.json().catch(() => ({}));
   const vendorId = String(body.vendorId ?? '').trim();
-  if (!vendorId) return NextResponse.json({ error: 'vendorId is required' }, { status: 400 });
+  const erpVendorCode = String(body.erpVendorCode ?? '').trim();
 
-  const vendor = await prisma.vendor.findFirst({ where: { id: vendorId, clientId: invoice.clientId } });
-  if (!vendor) return NextResponse.json({ error: 'Vendor not found for this client' }, { status: 404 });
+  let vendor: { id: string; gstin: string } | null = null;
+  if (erpVendorCode) {
+    // Picked from the ERP vendor master: take the ERP name and code, keyed on the GSTIN chosen
+    const gstin = String(body.gstin ?? '').trim().toUpperCase();
+    if (!gstin) return NextResponse.json({ error: 'gstin is required with erpVendorCode' }, { status: 400 });
+    const erp = await prisma.erpVendor.findUnique({
+      where: { clientId_vendorCode: { clientId: invoice.clientId, vendorCode: erpVendorCode } },
+    });
+    if (!erp) return NextResponse.json({ error: 'ERP vendor not found for this client' }, { status: 404 });
+    const erpGstins = erp.gstins ? erp.gstins.split(',') : [];
+    if (!erpGstins.includes(gstin)) {
+      return NextResponse.json({ error: 'That GSTIN is not on this ERP vendor' }, { status: 400 });
+    }
+    vendor = await prisma.vendor.upsert({
+      where: { clientId_gstin: { clientId: invoice.clientId, gstin } },
+      update: { name: erp.vendorName, vendorCode: erp.vendorCode },
+      create: { clientId: invoice.clientId, gstin, name: erp.vendorName, vendorCode: erp.vendorCode },
+    });
+  } else {
+    if (!vendorId) return NextResponse.json({ error: 'vendorId or erpVendorCode is required' }, { status: 400 });
+    vendor = await prisma.vendor.findFirst({ where: { id: vendorId, clientId: invoice.clientId } });
+    if (!vendor) return NextResponse.json({ error: 'Vendor not found for this client' }, { status: 404 });
+  }
 
   const updated = await prisma.invoice.update({
     where: { id: invoice.id },

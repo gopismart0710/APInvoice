@@ -41,6 +41,7 @@ model Client {
   vendorRules       VendorRule[]                          // LR transporter RCM rate, e.g. 18 (pending CA confirmation)
 
   vendors           Vendor[]
+  erpVendors        ErpVendor[]
   items             ItemMaster[]
   invoices          Invoice[]
   purchaseOrders    PurchaseOrder[]
@@ -160,6 +161,20 @@ model Vendor {
   invoices          Invoice[]
 
   @@unique([clientId, gstin])
+}
+
+/// Copy of the ERP vendor master (recoRequired=Y), refreshed by the daily sync.
+/// Lets the vendor search find any ERP vendor, including ones with no invoice yet.
+model ErpVendor {
+  id          String   @id @default(cuid())
+  clientId    String
+  client      Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vendorCode  String
+  vendorName  String
+  gstins      String   @default("")   // comma-separated, as the ERP sends them
+  syncedAt    DateTime @default(now())
+
+  @@unique([clientId, vendorCode])
 }
 
 model PurchaseOrder {

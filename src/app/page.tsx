@@ -450,12 +450,59 @@ export default function Home() {
     }
   };
 
-  const handleFiles = async (fileList: File[]) => {
+  const [batchProgress, setBatchProgress] = useState<string | null>(null);
+
+  // Opens a zip in the browser and returns its PDFs and photos. Other files are listed as skipped.
+  const expandZip = async (zipFile: File): Promise<{ files: File[]; skipped: string[] }> => {
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(zipFile);
+    const entries = Object.values(zip.files)
+      .filter((e) => !e.dir && !e.name.startsWith('__MACOSX/') && !(e.name.split('/').pop() ?? '').startsWith('.'))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const files: File[] = [];
+    const skipped: string[] = [];
+    for (const e of entries) {
+      const name = e.name.split('/').pop() ?? e.name;
+      const ext = (name.toLowerCase().split('.').pop() ?? '');
+      const type = ext === 'pdf' ? 'application/pdf'
+        : (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg'
+        : ext === 'png' ? 'image/png'
+        : null;
+      if (!type) { skipped.push(name); continue; }
+      const blob = await e.async('blob');
+      files.push(new File([blob], name, { type }));
+    }
+    return { files, skipped };
+  };
+
+  const handleFiles = async (incoming: File[]) => {
     if (!clientId) { setUploadError('No client selected'); return; }
-    if (fileList.length === 0) return;
-    // Each PDF or Excel file already holds its own invoice(s), so it is sent alone, one after
-    // another. Images selected together still go as one multi-page invoice, as before.
-    const isPages = (f: File) => f.type === 'application/pdf' || f.type === XLSX_MIME;
+    if (incoming.length === 0) return;
+
+    // A zip is opened here; every PDF or photo inside it becomes its own invoice.
+    const zipNotes: string[] = [];
+    const fromZip = new Set<File>();
+    const isZip = (f: File) => f.name.toLowerCase().endsWith('.zip') || f.type === 'application/zip' || f.type === 'application/x-zip-compressed';
+    const fileList: File[] = [];
+    for (const f of incoming) {
+      if (!isZip(f)) { fileList.push(f); continue; }
+      try {
+        const opened = await expandZip(f);
+        opened.files.forEach((x) => { fromZip.add(x); fileList.push(x); });
+        if (opened.skipped.length > 0) zipNotes.push(`${f.name}: skipped (not a PDF or photo): ${opened.skipped.join(', ')}`);
+        if (opened.files.length === 0) zipNotes.push(`${f.name}: no PDF or photo found`);
+      } catch {
+        zipNotes.push(`${f.name}: could not be opened (not a valid zip file)`);
+      }
+    }
+    if (fileList.length === 0) {
+      setUploadError(zipNotes.join('\n') || 'Nothing to upload');
+      return;
+    }
+
+    // Each PDF, Excel file or zipped file already is its own invoice, so it is sent alone, one after
+    // another. Photos selected together (not from a zip) still go as one multi-page invoice, as before.
+    const isPages = (f: File) => f.type === 'application/pdf' || f.type === XLSX_MIME || fromZip.has(f);
     const jobs: File[][] = fileList.filter(isPages).map((f) => [f]);
     const images = fileList.filter((f) => !isPages(f));
     if (images.length > 0) jobs.push(images);
@@ -466,6 +513,7 @@ export default function Home() {
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
       const label = job.map((f) => f.name).join(', ');
+      if (jobs.length > 1) setBatchProgress(`${i + 1} of ${jobs.length}: ${label}`);
       const files = await Promise.all(
         job.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
       );
@@ -481,8 +529,10 @@ export default function Home() {
       }
     }
 
-    if (jobs.length > 1) {
+    setBatchProgress(null);
+    if (jobs.length > 1 || zipNotes.length > 0) {
       const parts: string[] = [`${saved.length} of ${jobs.length} upload(s) saved.`];
+      if (zipNotes.length > 0) parts.push(`From the zip:\n${zipNotes.map((x) => `• ${x}`).join('\n')}`);
       if (failed.length > 0) parts.push(`Failed:\n${failed.map((x) => `• ${x}`).join('\n')}`);
       if (stoppedAt >= 0) {
         const notSaved = jobs.slice(stoppedAt).map((j) => `• ${j.map((f) => f.name).join(', ')}`);
@@ -799,16 +849,16 @@ export default function Home() {
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/*,application/pdf,.xlsx"
+              accept="image/*,application/pdf,.xlsx,.zip,application/zip"
               onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) handleFiles(files); e.target.value = ''; }}
             />
             {uploading ? (
-              <div><span className="spinner" style={{ borderTopColor: 'var(--amber)', borderColor: 'rgba(217,119,6,0.25)' }} /> &nbsp;Extracting invoice — this can take up to 30 seconds…</div>
+              <div><span className="spinner" style={{ borderTopColor: 'var(--amber)', borderColor: 'rgba(217,119,6,0.25)' }} /> &nbsp;{batchProgress ? `Extracting ${batchProgress}` : 'Extracting invoice — this can take up to 30 seconds…'}</div>
             ) : (
               <>
                 <div style={{ fontSize: 15, fontWeight: 600 }}>Drop an invoice here, or click to browse</div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>
-                  A multi-page PDF, or select/drop several photos (one per page) for the same invoice
+                  A multi-page PDF, or select/drop several photos (one per page) for the same invoice. Or a .zip with several PDFs or photos, one invoice each
                 </div>
               </>
             )}

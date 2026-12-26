@@ -178,11 +178,14 @@ export async function matchLineItems(
  */
 export async function resolveVendor(clientId: string, gstin: string, name: string) {
   if (!gstin) return null;
-  return prisma.vendor.upsert({
+  const v = await prisma.vendor.upsert({
     where: { clientId_gstin: { clientId, gstin } },
     update: {},
     create: { clientId, gstin, name: name || 'Unknown vendor' },
   });
+  // Take the ERP name and code when the GSTIN is on exactly one ERP vendor (see erp-vendors.ts)
+  const { linkErpName } = await import('@/lib/erp-vendors');
+  return linkErpName(clientId, v);
 }
 
 /** Q3: cross-check the buyer GSTIN found on the invoice against the client's own GSTIN. */

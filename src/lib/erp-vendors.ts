@@ -42,6 +42,31 @@ export async function fetchErpVendors(baseUrl: string, header: string, key: stri
   return out;
 }
 
+/**
+ * Takes the ERP name and code for a vendor automatically, when its GSTIN matches exactly one ERP vendor
+ * in the stored copy. Vendor type is left as it is. Does nothing when there is no match or several matches.
+ */
+export async function linkErpName<T extends { id: string; gstin: string; name: string; vendorCode: string | null }>(
+  clientId: string,
+  v: T,
+): Promise<T> {
+  const g = v.gstin.trim().toUpperCase();
+  if (!g) return v;
+  const rows = await prisma.erpVendor.findMany({
+    where: { clientId, gstins: { contains: g } },
+    select: { vendorCode: true, vendorName: true, gstins: true },
+  });
+  const hits = rows.filter((r: { gstins: string }) => r.gstins.split(',').includes(g));
+  if (hits.length !== 1) return v;
+  const h = hits[0];
+  if (h.vendorName === v.name && h.vendorCode === v.vendorCode) return v;
+  const updated = await prisma.vendor.update({
+    where: { id: v.id },
+    data: { name: h.vendorName, vendorCode: h.vendorCode },
+  });
+  return { ...v, name: updated.name, vendorCode: updated.vendorCode };
+}
+
 export type VendorSyncResult =
   | { ok: true; erpVendors: number; filled: number; alreadySet: number; noMatch: number; multipleMatch: number; renamed: number }
   | { ok: false; reason: string };

@@ -426,6 +426,9 @@ export default function Home() {
   const pageRows = filteredInvoices.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const [pageImgs, setPageImgs] = useState<{ id: string; pageNumber: number }[]>([]);
   const [pdfId, setPdfId] = useState<string | null>(null);
+  // The original PDF opens on the left only when asked for; closed by default
+  const [showPdf, setShowPdf] = useState(false);
+  useEffect(() => { setShowPdf(false); }, [selected?.id]);
   const [reextracting, setReextracting] = useState(false);
 
   // Scanned page image(s) are kept until the invoice is exported — load their ids when an
@@ -1471,15 +1474,12 @@ export default function Home() {
               <button className="btn btn-outline btn-sm" onClick={() => setSelected(null)}>Close</button>
             </div>
 
-            <div className={pageImgs.length ? 'detail-split' : undefined}>
-            {pageImgs.length > 0 && (
+            <div className={pageImgs.length && showPdf ? 'detail-split' : undefined}>
+            {pageImgs.length > 0 && showPdf && (
               <div className="detail-images">
                 <div className="field-label" style={{ marginBottom: 6 }}>Original scan — click to open full size</div>
                 {pdfId && (
                   <>
-                    <a href={`/api/invoices/${selected.id}/images/${pdfId}`} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginBottom: 8, fontSize: 13, fontWeight: 600 }}>
-                      Open original PDF
-                    </a>
                     <iframe
                       src={`/api/invoices/${selected.id}/images/${pdfId}#toolbar=1`}
                       title="Original PDF"
@@ -1777,6 +1777,11 @@ export default function Home() {
               {selected.status !== 'EXPORTED' && (
                 <button className="btn btn-outline" disabled={reextracting} onClick={() => reextract(selected.id)}>
                   {reextracting ? 'Reading again…' : 'Extract again'}
+                </button>
+              )}
+              {pageImgs.length > 0 && pdfId && (
+                <button className="btn btn-outline" onClick={() => setShowPdf((v) => !v)}>
+                  {showPdf ? 'Hide original PDF' : 'Open original PDF'}
                 </button>
               )}
               {(selected.status === 'EXPORTED' || selected.status === 'REJECTED') && (

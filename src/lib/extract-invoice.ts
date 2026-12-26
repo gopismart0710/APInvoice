@@ -476,7 +476,7 @@ export async function matchInvoiceItems(invoiceId: string): Promise<void> {
   if (!invoice) return;
   const matched = await matchLineItems(
     invoice.clientId,
-    invoice.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode, description: li.description })),
+    invoice.lineItems.map((li) => ({ vendorItemCode: li.vendorItemCode ?? '', description: li.description ?? undefined })),
     effectivePartNoRule(invoice.vendor),
   );
   await prisma.$transaction(

@@ -98,6 +98,26 @@ export default function AdminPage() {
   const [showAddClient, setShowAddClient] = useState(false);
   const [savingClientId, setSavingClientId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [vendorSyncing, setVendorSyncing] = useState(false);
+  const [vendorSyncMsg, setVendorSyncMsg] = useState<string | null>(null);
+
+  const syncVendors = async (clientId: string) => {
+    setVendorSyncing(true);
+    setVendorSyncMsg(null);
+    try {
+      const res = await fetch('/api/erp-vendors/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId }),
+      });
+      const data = await res.json();
+      setVendorSyncMsg(res.ok && data.ok ? `Done: ${data.erpVendors} ERP vendors copied` : (data.error ?? 'Sync failed'));
+    } catch {
+      setVendorSyncMsg('Sync failed: could not reach the server');
+    } finally {
+      setVendorSyncing(false);
+    }
+  };
 
   // SUPER_ADMIN's top-level section: Dashboard (platform overview) or Manage Clients.
   const [topTab, setTopTab] = useState<'dashboard' | 'clients'>('dashboard');
@@ -911,6 +931,14 @@ export default function AdminPage() {
                             onBlur={(e) => { const v = e.target.value.trim(); if (v) { updateClient(selectedClient.id, { erpKey: v, erpKeySaved: true }); e.target.value = ''; } }}
                             style={{ ...inputSm, width: 200 }}
                           />
+                        </LabeledRow>
+                        <LabeledRow label="ERP vendor list">
+                          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <button className="btn btn-sm" disabled={vendorSyncing} onClick={() => syncVendors(selectedClient.id)}>
+                              {vendorSyncing ? 'Syncing…' : 'Sync vendors now'}
+                            </button>
+                            {vendorSyncMsg && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{vendorSyncMsg}</span>}
+                          </div>
                         </LabeledRow>
                       </div>
                     )}

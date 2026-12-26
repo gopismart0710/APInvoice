@@ -276,6 +276,7 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
       extractedAt: new Date(),
       status: client!.requiresApproval ? ('PENDING_REVIEW' as const) : ('APPROVED' as const),
     };
+    fillLineTax(merged.lineItems, merged);
     const lineItemRows = merged.lineItems.map((li, idx) => ({
       pageNumber: li.pageNumber,
       lineNo: idx + 1,
@@ -502,4 +503,37 @@ export async function matchInvoiceItems(invoiceId: string): Promise<void> {
     ),
   );
   if (invoice.status === 'APPROVED') void autoPushGrpo(invoice.id);
+}
+
+/**
+ * When the reading gives a GST rate and taxable amount per line but no tax amounts, work the tax out
+ * from them: CGST and SGST halves for a within-state invoice (header has CGST), IGST for an inter-state one.
+ * Lines that already have tax are left alone. A line with no total gets its taxable amount.
+ */
+function fillLineTax(
+  lines: { taxable?: string | null; gstRate?: string | null; cgst?: string | null; sgst?: string | null; igst?: string | null; total?: string | null }[],
+  header: { cgst?: string | null; sgst?: string | null; igst?: string | null },
+) {
+  const headerCgst = parseFloat(header.cgst || '0') || 0;
+  const headerIgst = parseFloat(header.igst || '0') || 0;
+  if (headerCgst === 0 && headerIgst === 0) return;
+  for (const li of lines) {
+    const existing = (parseFloat(li.cgst || '0') || 0) + (parseFloat(li.sgst || '0') || 0) + (parseFloat(li.igst || '0') || 0);
+    const taxable = parseFloat(li.taxable || '') || 0;
+    const rate = parseFloat(li.gstRate || '') || 0;
+    if (existing === 0 && taxable > 0 && rate > 0) {
+      const tax = Math.round(taxable * rate) / 100; // taxable x rate / 100, rounded to paise
+      if (headerIgst > 0 && headerCgst === 0) {
+        li.igst = tax.toFixed(2);
+        li.cgst = '0';
+        li.sgst = '0';
+      } else {
+        const half = Math.round(tax * 50) / 100; // half of the tax, rounded to paise
+        li.cgst = half.toFixed(2);
+        li.sgst = half.toFixed(2);
+        li.igst = '0';
+      }
+    }
+    if (!li.total && taxable > 0) li.total = taxable.toFixed(2);
+  }
 }

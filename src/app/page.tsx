@@ -322,7 +322,7 @@ export default function Home() {
   const [duplicateInfo, setDuplicateInfo] = useState<{ invoiceNumber: string; status: string; totalAmount: string | null } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // A batch upload waits here for the user's choice on a duplicate (see handleFiles)
-  const duplicateResolver = useRef<((choice: 'cancel' | 'skipOne' | 'skipAll' | 'scan') => void) | null>(null);
+  const duplicateResolver = useRef<((choice: 'cancel' | 'skipOne' | 'skipAll') => void) | null>(null);
   const [duplicateInBatch, setDuplicateInBatch] = useState(false);
 
   /**
@@ -572,7 +572,7 @@ export default function Home() {
           continue;
         }
         // Batch: wait for the user's choice on this duplicate, then carry on with the rest
-        const choice = await new Promise<'cancel' | 'skipOne' | 'skipAll' | 'scan'>((resolve) => {
+        const choice = await new Promise<'cancel' | 'skipOne' | 'skipAll'>((resolve) => {
           duplicateResolver.current = resolve;
           setDuplicateInBatch(true);
         });
@@ -580,16 +580,9 @@ export default function Home() {
           stoppedAt = i;
           break;
         }
-        if (choice === 'skipOne' || choice === 'skipAll') {
-          if (choice === 'skipAll') skipAll = true;
-          skipped.push(label);
-          continue;
-        }
-        // Scan again anyway
-        const again = await submitExtract(files, label, true, collected);
-        if (again === null) saved.push(label);
-        else if (again === 'duplicate') { stoppedAt = i; break; }
-        else failed.push(`${label}: ${again}`);
+        if (choice === 'skipAll') skipAll = true;
+        skipped.push(label);
+        continue;
       } else {
         failed.push(`${label}: ${result}`);
       }
@@ -626,7 +619,7 @@ export default function Home() {
   };
 
   // Batch duplicate prompt: the waiting batch takes the choice. The single-file prompt works as before.
-  const chooseDuplicate = (choice: 'cancel' | 'skipOne' | 'skipAll' | 'scan') => {
+  const chooseDuplicate = (choice: 'cancel' | 'skipOne' | 'skipAll') => {
     setDuplicateInfo(null);
     setPendingUpload(null);
     setDuplicateInBatch(false);
@@ -636,7 +629,6 @@ export default function Home() {
   };
 
   const confirmDuplicateUpload = async () => {
-    if (duplicateResolver.current) return chooseDuplicate('scan');
     if (!pendingUpload) return;
     setDuplicateInfo(null);
     await submitExtract(pendingUpload.files, pendingUpload.fileName, true);
@@ -1242,7 +1234,6 @@ export default function Home() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
                   <button className="btn btn-primary" onClick={() => chooseDuplicate('skipOne')}>Skip this one and scan the rest</button>
                   <button className="btn btn-outline" onClick={() => chooseDuplicate('skipAll')}>Skip all duplicates in this upload</button>
-                  <button className="btn btn-outline" onClick={confirmDuplicateUpload}>Scan again anyway</button>
                   <button className="btn btn-outline" onClick={cancelDuplicateUpload}>Cancel the whole upload</button>
                 </div>
               ) : (

@@ -39,10 +39,21 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     if (!erpGstins.includes(gstin)) {
       return NextResponse.json({ error: 'That GSTIN is not on this ERP vendor' }, { status: 400 });
     }
+    // A local (PO-matching) vendor becomes standard once it is linked to an ERP vendor. Staff must confirm that switch.
+    const existing = await prisma.vendor.findUnique({
+      where: { clientId_gstin: { clientId: invoice.clientId, gstin } },
+      select: { vendorType: true },
+    });
+    if (existing?.vendorType === 'LOCAL' && body.confirmSwitchFromLocal !== true) {
+      return NextResponse.json(
+        { error: 'This vendor is a local PO vendor. Confirm the switch to a standard ERP vendor to continue.', needsConfirm: true },
+        { status: 409 },
+      );
+    }
     vendor = await prisma.vendor.upsert({
       where: { clientId_gstin: { clientId: invoice.clientId, gstin } },
-      update: { name: erp.vendorName, vendorCode: erp.vendorCode },
-      create: { clientId: invoice.clientId, gstin, name: erp.vendorName, vendorCode: erp.vendorCode },
+      update: { name: erp.vendorName, vendorCode: erp.vendorCode, vendorType: 'STANDARD' },
+      create: { clientId: invoice.clientId, gstin, name: erp.vendorName, vendorCode: erp.vendorCode, vendorType: 'STANDARD' },
     });
   } else {
     if (!vendorId) return NextResponse.json({ error: 'vendorId or erpVendorCode is required' }, { status: 400 });

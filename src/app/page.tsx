@@ -93,7 +93,7 @@ function VendorPicker({ invoiceId, clientId, onDone, onCancel }: {
   onDone: (invoice: any) => void;
   onCancel: () => void;
 }) {
-  const [vendors, setVendors] = useState<{ id: string; name: string; gstin: string; vendorCode: string | null }[]>([]);
+  const [vendors, setVendors] = useState<{ id: string; name: string; gstin: string; vendorCode: string | null; vendorType?: string }[]>([]);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -153,7 +153,17 @@ function VendorPicker({ invoiceId, clientId, onDone, onCancel }: {
     onDone(data.invoice);
   };
   const pick = (vendorId: string) => send({ vendorId });
-  const pickErp = (erpVendorCode: string, gstin: string) => send({ erpVendorCode, gstin });
+  const pickErp = (erpVendorCode: string, gstin: string) => {
+    const local = vendors.find((v) => v.gstin === gstin);
+    if (local?.vendorType === 'LOCAL') {
+      const ok = window.confirm(
+        `${local.name} is a local PO vendor (matched to POs). Switch it to a standard ERP vendor and use the ERP name?`,
+      );
+      if (!ok) return;
+      return send({ erpVendorCode, gstin, confirmSwitchFromLocal: true });
+    }
+    return send({ erpVendorCode, gstin });
+  };
 
   return (
     <div style={{ border: '1px solid #d0d5dd', borderRadius: 8, padding: 10 }}>

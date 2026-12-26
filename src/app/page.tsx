@@ -196,6 +196,25 @@ function VendorPicker({ invoiceId, clientId, onDone, onCancel }: {
   );
 }
 
+/** Indian digit grouping with two decimals, e.g. 4,48,077.00 */
+function fmtInr(n: number | string | null | undefined): string {
+  const v = Number(n);
+  return Number.isFinite(v) ? v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—';
+}
+
+/** Totals for the abstract of an upload: item lines, quantity and invoice total. */
+function invoiceTotals(list: Invoice[]) {
+  let lines = 0;
+  let qty = 0;
+  let amount = 0;
+  for (const inv of list) {
+    lines += inv.lineItems?.length ?? 0;
+    for (const li of inv.lineItems ?? []) qty += Number(li.qty) || 0;
+    amount += Number(inv.totalAmount) || 0;
+  }
+  return { lines, qty, amount };
+}
+
 function fmtDate(iso: string | null | undefined): string {
   return iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 }
@@ -415,7 +434,7 @@ export default function Home() {
   };
 
   // Returns null when saved, 'duplicate' when the duplicate prompt is open, or the error message.
-  const submitExtract = async (files: { base64: string; mimeType: string }[], fileName: string, confirmDuplicate = false): Promise<string | null> => {
+  const submitExtract = async (files: { base64: string; mimeType: string }[], fileName: string, confirmDuplicate = false, collected?: Invoice[]): Promise<string | null> => {
     setUploading(true);
     setUploadError(null);
     try {
@@ -434,7 +453,8 @@ export default function Home() {
         return 'duplicate';
       }
       await loadInvoices(clientId);
-      setSelected(data.invoice);
+      // Saved invoices are listed; the popup does not open. A batch collects them for its abstract.
+      if (collected) collected.push(...(Array.isArray(data.invoices) ? data.invoices : [data.invoice]));
       // A PDF with several invoices: say which parts were not saved, so staff can deal with them.
       if (Array.isArray(data.skipped) && data.skipped.length > 0) {
         const lines = data.skipped.map((s: { pages: string; reason: string }) => `• ${s.pages}: ${s.reason}`).join('\n');
@@ -451,6 +471,7 @@ export default function Home() {
   };
 
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
+  const [batchAbstract, setBatchAbstract] = useState<{ invoices: Invoice[]; notes: string[] } | null>(null);
 
   // Opens a zip in the browser and returns its PDFs and photos. Other files are listed as skipped.
   const expandZip = async (zipFile: File): Promise<{ files: File[]; skipped: string[] }> => {
@@ -509,6 +530,7 @@ export default function Home() {
 
     const saved: string[] = [];
     const failed: string[] = [];
+    const collected: Invoice[] = [];
     let stoppedAt = -1;
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
@@ -517,7 +539,7 @@ export default function Home() {
       const files = await Promise.all(
         job.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
       );
-      const result = await submitExtract(files, label);
+      const result = await submitExtract(files, label, false, collected);
       if (result === null) {
         saved.push(label);
       } else if (result === 'duplicate') {
@@ -530,6 +552,20 @@ export default function Home() {
     }
 
     setBatchProgress(null);
+    // One row per invoice number (the same number twice in a batch counts once)
+    const byNumber = new Map<string, Invoice>();
+    for (const inv of collected) if (!byNumber.has(inv.invoiceNumber)) byNumber.set(inv.invoiceNumber, inv);
+    const batchInvoices = [...byNumber.values()];
+    if ((jobs.length > 1 || batchInvoices.length > 1) && batchInvoices.length > 0) {
+      const notes: string[] = [...zipNotes];
+      for (const x of failed) notes.push(`Failed: ${x}`);
+      if (stoppedAt >= 0) {
+        const notSaved = jobs.slice(stoppedAt).map((j) => j.map((f) => f.name).join(', '));
+        notes.push(`Stopped at a duplicate. Upload these again after you confirm or cancel it: ${notSaved.join('; ')}`);
+      }
+      setBatchAbstract({ invoices: batchInvoices, notes });
+      return;
+    }
     if (jobs.length > 1 || zipNotes.length > 0) {
       const parts: string[] = [`${saved.length} of ${jobs.length} upload(s) saved.`];
       if (zipNotes.length > 0) parts.push(`From the zip:\n${zipNotes.map((x) => `• ${x}`).join('\n')}`);
@@ -1072,6 +1108,65 @@ export default function Home() {
             </div>
           </div>
         )}
+
+        {batchAbstract && (() => {
+          const t = invoiceTotals(batchAbstract.invoices);
+          return (
+            <div className="detail-overlay" onClick={() => setBatchAbstract(null)}>
+              <div className="detail-panel" style={{ maxWidth: 980 }} onClick={(e) => e.stopPropagation()}>
+                <h3 style={{ marginTop: 0 }}>Abstract of this upload</h3>
+                <p style={{ fontSize: 14 }}>
+                  The files hold <strong>{batchAbstract.invoices.length}</strong> invoice(s), with <strong>{t.lines}</strong> item lines and a total of <strong>₹{fmtInr(t.amount)}</strong>.
+                </p>
+                {batchAbstract.notes.length > 0 && (
+                  <div style={{ fontSize: 13, color: '#b42318', margin: '8px 0' }}>
+                    {batchAbstract.notes.map((n, i) => <div key={i}>• {n}</div>)}
+                  </div>
+                )}
+                <div style={{ maxHeight: 420, overflowY: 'auto', marginTop: 8 }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+                    <thead>
+                      <tr style={{ textAlign: 'left', borderBottom: '1px solid #d0d5dd' }}>
+                        <th style={{ padding: '8px 6px' }}>Invoice</th>
+                        <th style={{ padding: '8px 6px' }}>Date</th>
+                        <th style={{ padding: '8px 6px' }}>Vendor</th>
+                        <th style={{ padding: '8px 6px', textAlign: 'right' }}>Lines</th>
+                        <th style={{ padding: '8px 6px', textAlign: 'right' }}>Qty</th>
+                        <th style={{ padding: '8px 6px', textAlign: 'right' }}>Total ₹</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {batchAbstract.invoices.map((inv) => {
+                        const qty = (inv.lineItems ?? []).reduce((s, li) => s + (Number(li.qty) || 0), 0);
+                        return (
+                          <tr key={inv.id} style={{ borderBottom: '1px solid #eaecf0' }}>
+                            <td style={{ padding: '8px 6px' }}>{inv.invoiceNumber}</td>
+                            <td style={{ padding: '8px 6px' }}>{fmtDate(inv.invoiceDate)}</td>
+                            <td style={{ padding: '8px 6px' }}>{inv.vendor?.name ?? '—'}</td>
+                            <td style={{ padding: '8px 6px', textAlign: 'right' }}>{inv.lineItems?.length ?? 0}</td>
+                            <td style={{ padding: '8px 6px', textAlign: 'right' }}>{qty.toLocaleString('en-IN')}</td>
+                            <td style={{ padding: '8px 6px', textAlign: 'right' }}>{fmtInr(inv.totalAmount)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr style={{ fontWeight: 700 }}>
+                        <td style={{ padding: '8px 6px' }} colSpan={3}>Total</td>
+                        <td style={{ padding: '8px 6px', textAlign: 'right' }}>{t.lines}</td>
+                        <td style={{ padding: '8px 6px', textAlign: 'right' }}>{t.qty.toLocaleString('en-IN')}</td>
+                        <td style={{ padding: '8px 6px', textAlign: 'right' }}>{fmtInr(t.amount)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+                  <button className="btn btn-primary" onClick={() => setBatchAbstract(null)}>Close</button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {duplicateInfo && (
           <div className="detail-overlay" onClick={cancelDuplicateUpload}>

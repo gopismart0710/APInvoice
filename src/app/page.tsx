@@ -1237,7 +1237,7 @@ export default function Home() {
                   </div>
                 )}
                 {batchDone.alreadySaved > 0 && (
-                  <div style={{ fontSize: 13, color: '#667085', margin: '8px 0' }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: '#b42318', margin: '8px 0' }}>
                     {batchDone.alreadySaved} file(s) were already saved, so they were not read again. Their invoices are in the list below.
                   </div>
                 )}

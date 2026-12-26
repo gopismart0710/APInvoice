@@ -5,7 +5,8 @@ import { getSession } from '@/lib/auth';
 /**
  * POST /api/invoices/:id/fingerprint  { sha256 }
  * Records the fingerprint of the file this invoice was read from, so a later re-upload of the same
- * file is recognised and skipped. Only the client's own invoices can be set.
+ * file is recognised and skipped. Only the client's own invoices can be set, and only when the invoice
+ * has no fingerprint yet (the first file it came from is kept).
  */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const session = await getSession();
@@ -21,6 +22,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
 
-  await prisma.invoice.update({ where: { id: invoice.id }, data: { sourceFileSha256: sha256 } });
+  await prisma.invoice.updateMany({ where: { id: invoice.id, sourceFileSha256: null }, data: { sourceFileSha256: sha256 } });
   return NextResponse.json({ ok: true });
 }

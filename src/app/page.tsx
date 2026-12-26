@@ -330,6 +330,17 @@ export default function Home() {
   // A batch upload waits here for the user's choice on a duplicate (see handleFiles)
   const duplicateResolver = useRef<((choice: 'cancel' | 'skipOne' | 'skipAll') => void) | null>(null);
   const [duplicateInBatch, setDuplicateInBatch] = useState(false);
+  // The invoice a duplicate upload matched, so a skipped file can be fingerprinted against it
+  const lastDuplicateId = useRef<string | null>(null);
+  // Records a file's fingerprint on an invoice that does not have one yet (server ignores it otherwise)
+  const recordFingerprint = (invoiceId: string | null, sha: string | undefined) => {
+    if (!invoiceId || !sha) return;
+    void fetch(`/api/invoices/${invoiceId}/fingerprint`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: sha }),
+    });
+  };
 
   /**
    * "Scan with camera" needs a working camera, which on a desktop/laptop usually means
@@ -469,6 +480,7 @@ export default function Home() {
       // Staff sometimes scan the same invoice twice by accident — server flags it
       // instead of silently overwriting. Hold the upload and ask before proceeding.
       if (data.duplicate) {
+        lastDuplicateId.current = data.existing?.id ?? null;
         if (!quietDuplicate) {
           setPendingUpload({ files, fileName });
           setDuplicateInfo(data.existing);
@@ -610,8 +622,10 @@ export default function Home() {
         }
         if (skipAll) {
           skipped.push(label);
+          recordFingerprint(lastDuplicateId.current, fileHash);
           continue;
         }
+        const dupId = lastDuplicateId.current;
         // Batch: wait for the user's choice on this duplicate, then carry on with the rest
         const choice = await new Promise<'cancel' | 'skipOne' | 'skipAll'>((resolve) => {
           duplicateResolver.current = resolve;
@@ -623,6 +637,7 @@ export default function Home() {
         }
         if (choice === 'skipAll') skipAll = true;
         skipped.push(label);
+        recordFingerprint(dupId, fileHash);
         continue;
       } else {
         failed.push(`${label}: ${result}`);

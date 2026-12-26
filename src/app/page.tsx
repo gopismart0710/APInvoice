@@ -561,6 +561,8 @@ export default function Home() {
 
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
   const [batchAbstract, setBatchAbstract] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[] } | null>(null);
+  // The last abstract of this page session, so it can be opened again after it is closed
+  const [lastAbstract, setLastAbstract] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[] } | null>(null);
 
   // Opens a zip in the browser and returns its PDFs and photos. Other files are listed as skipped.
   const expandZip = async (zipFile: File): Promise<{ files: File[]; skipped: string[] }> => {
@@ -728,7 +730,9 @@ export default function Home() {
         const notSaved = jobs.slice(stoppedAt).map((j) => j.map((f) => f.name).join(', '));
         notes.push(`Stopped at a duplicate. Upload these again after you confirm or cancel it: ${notSaved.join('; ')}`);
       }
-      setBatchAbstract({ invoices: batchInvoices, notes, skipped });
+      const abstract = { invoices: batchInvoices, notes, skipped };
+      setBatchAbstract(abstract);
+      setLastAbstract(abstract);
       return;
     }
     if (jobs.length > 1 || zipNotes.length > 0) {
@@ -1107,10 +1111,15 @@ export default function Home() {
           <div style={{ textAlign: 'center', marginTop: 10 }}>
             <a href="/lr" className="btn btn-outline btn-sm">Lorry receipts (freight)</a>
           </div>
-          <div style={{ textAlign: 'center', marginTop: 14 }}>
+          <div style={{ textAlign: 'center', marginTop: 14, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-outline btn-sm" onClick={openScanFlow}>
               📷 Or scan with camera instead
             </button>
+            {lastAbstract && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setBatchAbstract(lastAbstract)}>
+                Last abstract ({lastAbstract.invoices.length} invoice{lastAbstract.invoices.length === 1 ? '' : 's'})
+              </button>
+            )}
           </div>
         </div>
 
@@ -1316,7 +1325,7 @@ export default function Home() {
         {batchAbstract && (() => {
           const t = invoiceTotals(batchAbstract.invoices);
           return (
-            <div className="detail-overlay" onClick={() => setBatchAbstract(null)}>
+            <div className="detail-overlay">
               <div className="detail-panel" style={{ maxWidth: 980 }} onClick={(e) => e.stopPropagation()}>
                 <h3 style={{ marginTop: 0 }}>Abstract of this upload</h3>
                 <p style={{ fontSize: 14 }}>

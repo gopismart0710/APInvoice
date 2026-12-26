@@ -330,6 +330,10 @@ export default function Home() {
   // A batch upload waits here for the user's choice on a duplicate (see handleFiles)
   const duplicateResolver = useRef<((choice: 'cancel' | 'skipOne' | 'skipAll') => void) | null>(null);
   const [duplicateInBatch, setDuplicateInBatch] = useState(false);
+  // Live list of a multi-file upload: each file's status, filled in as it is read
+  type BatchRowStatus = 'waiting' | 'reading' | 'saved' | 'skipped' | 'failed' | 'duplicate';
+  const [batchLive, setBatchLive] = useState<{ name: string; status: BatchRowStatus; detail?: string }[]>([]);
+  const [batchLiveInvoices, setBatchLiveInvoices] = useState<Invoice[]>([]);
   // The invoice a duplicate upload matched, so a skipped file can be fingerprinted against it
   const lastDuplicateId = useRef<string | null>(null);
   // Records a file's fingerprint on an invoice that does not have one yet (server ignores it otherwise)
@@ -570,6 +574,14 @@ export default function Home() {
     const collected: Invoice[] = [];
     let stoppedAt = -1;
 
+    // Show every file of a multi-file upload at once; each row changes as its file is handled
+    const setRow = (index: number, status: BatchRowStatus, detail?: string) =>
+      setBatchLive((rows) => rows.map((r, k) => (k === index ? { ...r, status, detail } : r)));
+    if (jobs.length > 1) {
+      setBatchLive(jobs.map((j) => ({ name: j.map((f) => f.name).join(', '), status: 'waiting' as BatchRowStatus })));
+      setBatchLiveInvoices([]);
+    }
+
     // Fingerprint each single-file job; files already saved are skipped without being read again
     const fileHashes = new Map<File, string>();
     for (const job of jobs) {
@@ -596,14 +608,18 @@ export default function Home() {
       const fileHash = fileHashes.get(job[0]);
       if (fileHash && knownHashes.has(fileHash)) {
         skipped.push(`${label} (already saved)`);
+        if (jobs.length > 1) setRow(i, 'skipped', 'already saved');
         continue;
       }
+      if (jobs.length > 1) setRow(i, 'reading');
       const files = await Promise.all(
         job.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
       );
       const countBefore = collected.length;
       const result = await submitExtract(files, label, false, collected, skipAll);
+      if (jobs.length > 1) setBatchLiveInvoices([...collected]);
       if (result === null) {
+        if (jobs.length > 1) setRow(i, 'saved');
         saved.push(label);
         // One invoice from this file: record its fingerprint so a re-upload skips it
         if (fileHash && collected.length === countBefore + 1) {
@@ -623,10 +639,12 @@ export default function Home() {
         if (skipAll) {
           skipped.push(label);
           recordFingerprint(lastDuplicateId.current, fileHash);
+          if (jobs.length > 1) setRow(i, 'skipped', 'duplicate');
           continue;
         }
         const dupId = lastDuplicateId.current;
         // Batch: wait for the user's choice on this duplicate, then carry on with the rest
+        if (jobs.length > 1) setRow(i, 'duplicate', 'waiting for your choice');
         const choice = await new Promise<'cancel' | 'skipOne' | 'skipAll'>((resolve) => {
           duplicateResolver.current = resolve;
           setDuplicateInBatch(true);
@@ -638,13 +656,17 @@ export default function Home() {
         if (choice === 'skipAll') skipAll = true;
         skipped.push(label);
         recordFingerprint(dupId, fileHash);
+        if (jobs.length > 1) setRow(i, 'skipped', 'duplicate');
         continue;
       } else {
         failed.push(`${label}: ${result}`);
+        if (jobs.length > 1) setRow(i, 'failed', result);
       }
     }
 
     setBatchProgress(null);
+    setBatchLive([]);
+    setBatchLiveInvoices([]);
     // One row per invoice number (the same number twice in a batch counts once)
     const byNumber = new Map<string, Invoice>();
     for (const inv of collected) if (!byNumber.has(inv.invoiceNumber)) byNumber.set(inv.invoiceNumber, inv);
@@ -1005,6 +1027,28 @@ export default function Home() {
               </>
             )}
           </div>
+          {batchLive.length > 0 && (() => {
+            const t = invoiceTotals(batchLiveInvoices);
+            const label: Record<BatchRowStatus, string> = { waiting: 'Waiting', reading: 'Reading…', saved: 'Saved', skipped: 'Skipped', failed: 'Failed', duplicate: 'Duplicate' };
+            const colour: Record<BatchRowStatus, string> = { waiting: 'var(--text-muted)', reading: 'var(--amber)', saved: '#067647', skipped: 'var(--text-muted)', failed: '#b42318', duplicate: '#b42318' };
+            return (
+              <div style={{ marginTop: 12, fontSize: 14 }}>
+                <div style={{ fontWeight: 600 }}>
+                  So far: {batchLiveInvoices.length} invoice(s) saved · {t.lines} item lines · ₹{fmtInr(t.amount)}
+                </div>
+                <div style={{ maxHeight: 280, overflowY: 'auto', marginTop: 6 }}>
+                  {batchLive.map((r, k) => (
+                    <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0', borderBottom: '1px solid #eaecf0' }}>
+                      <span style={{ wordBreak: 'break-all' }}>{r.name}</span>
+                      <span style={{ whiteSpace: 'nowrap', color: colour[r.status] }}>
+                        {label[r.status]}{r.detail ? ` — ${r.detail}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
           {uploadError && <div style={{ color: 'var(--danger)', marginTop: 12, fontSize: 14 }}>{uploadError}</div>}
           <div style={{ textAlign: 'center', marginTop: 10 }}>
             <a href="/lr" className="btn btn-outline btn-sm">Lorry receipts (freight)</a>

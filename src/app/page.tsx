@@ -240,46 +240,6 @@ function fmtDate(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-/** One finished invoice: its header figures, then every line item. Shown below the abstract after a batch. */
-function InvoiceDetails({ inv }: { inv: Invoice }) {
-  return (
-    <div style={{ border: '1px solid #eaecf0', borderRadius: 8, padding: 12, marginBottom: 12 }}>
-      <div style={{ fontWeight: 600, marginBottom: 6 }}>
-        {inv.invoiceNumber} · {fmtDate(inv.invoiceDate)} · {inv.vendor?.name ?? '—'}
-      </div>
-      <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 8 }}>
-        PO {inv.poNumber ?? '—'} · Taxable ₹{fmtInr(inv.taxableAmount)} · CGST ₹{fmtInr(inv.cgst)} · SGST ₹{fmtInr(inv.sgst)} · IGST ₹{fmtInr(inv.igst)} · Total ₹{fmtInr(inv.totalAmount)}
-      </div>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-        <thead>
-          <tr style={{ textAlign: 'left', borderBottom: '1px solid #d0d5dd' }}>
-            <th style={{ padding: '6px 4px' }}>S.No.</th>
-            <th style={{ padding: '6px 4px' }}>Item code</th>
-            <th style={{ padding: '6px 4px' }}>Description</th>
-            <th style={{ padding: '6px 4px', textAlign: 'right' }}>Qty</th>
-            <th style={{ padding: '6px 4px', textAlign: 'right' }}>Rate</th>
-            <th style={{ padding: '6px 4px', textAlign: 'right' }}>GST %</th>
-            <th style={{ padding: '6px 4px', textAlign: 'right' }}>Total ₹</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(inv.lineItems ?? []).map((li, k) => (
-            <tr key={li.id} style={{ borderBottom: '1px solid #eaecf0' }}>
-              <td style={{ padding: '6px 4px' }}>{k + 1}</td>
-              <td style={{ padding: '6px 4px' }}>{li.matchedInternalCode ?? li.vendorItemCode ?? '—'}</td>
-              <td style={{ padding: '6px 4px' }}>{li.description}</td>
-              <td style={{ padding: '6px 4px', textAlign: 'right' }}>{li.qty}</td>
-              <td style={{ padding: '6px 4px', textAlign: 'right' }}>{fmtInr(li.rate)}</td>
-              <td style={{ padding: '6px 4px', textAlign: 'right' }}>{li.gstRate}</td>
-              <td style={{ padding: '6px 4px', textAlign: 'right' }}>{fmtInr(li.total)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 /** The abstract of an upload: one row per invoice, with a total row. Used live and at the end.
  *  compact = only invoice number, date, vendor, lines, qty and total (no S.No. or Status). */
 function AbstractTable({ invoices, compact = false }: { invoices: Invoice[]; compact?: boolean }) {
@@ -1284,9 +1244,6 @@ export default function Home() {
                 )}
                 <div style={{ marginTop: 8 }}>
                   <AbstractTable invoices={batchDone.invoices} compact />
-                </div>
-                <div style={{ marginTop: 14 }}>
-                  {batchDone.invoices.map((inv) => <InvoiceDetails key={inv.id} inv={inv} />)}
                 </div>
               </div>
             );

@@ -10,6 +10,7 @@ import { firstCopyPageCount, pdfPageTexts } from '@/lib/pdf-text';
 import { parseNemaWorkbook } from '@/lib/nema-excel';
 import { parseSouthWorkbook } from '@/lib/south-excel';
 import { isChargeLine } from '@/lib/charge-line';
+import { autoPushGrpo } from '@/lib/auto-grpo';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 import { effectivePartNoRule } from '@/lib/partNo';
@@ -308,6 +309,7 @@ export async function POST(req: NextRequest) {
       create: { clientId, invoiceNumber, ...sharedFields, capturedById: session?.userId ?? null, lineItems: { create: lineItemRows } },
       include: { lineItems: true, vendor: true },
     });
+    if (invoice.status === 'APPROVED') void autoPushGrpo(invoice.id);
 
     // Keep the scanned page image(s) so staff can compare against the original until the
     // invoice is exported (they're deleted on export). Replaces any from an earlier upload.

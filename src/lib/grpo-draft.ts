@@ -43,7 +43,28 @@ type InvoiceForDraft = {
   vendor: { vendorCode: string | null; name: string } | null;
 };
 
-type LineForDraft = GrpoLine & { description: string | null; discount: string | null };
+type LineForDraft = GrpoLine & {
+  description: string | null;
+  discount: string | null;
+  taxable?: string | null;
+  cgst?: string | null;
+  sgst?: string | null;
+  igst?: string | null;
+};
+
+/**
+ * Line total for the draft. When the invoice did not print one, it is the taxable value plus its GST
+ * (the GST on the line, or the line's GST rate on the taxable value). Null only if there is no taxable value.
+ */
+function lineTotal(l: LineForDraft): number | null {
+  const printed = num(l.total);
+  if (printed !== null) return printed;
+  const taxable = num(l.taxable);
+  if (taxable === null) return null;
+  const lineTax = (num(l.cgst) ?? 0) + (num(l.sgst) ?? 0) + (num(l.igst) ?? 0);
+  const gst = lineTax > 0 ? lineTax : taxable * ((num(l.gstRate) ?? 0) / 100);
+  return Math.round((taxable + gst) * 100) / 100;
+}
 
 export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
   // Packing, forwarding and freight rows are charges, not items: they are sent as charge lines (isCharge),
@@ -98,7 +119,7 @@ export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
           discountPercent: discountPercent(qty, rate, num(l.discount)),
           rate,
           taxRate: num(l.gstRate),
-          total: num(l.total),
+          total: lineTotal(l),
           isCharge: false,
         };
       }),
@@ -111,7 +132,7 @@ export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
         discountPercent: 0,
         rate: 0,
         taxRate: num(c.gstRate),
-        total: num(c.total),
+        total: lineTotal(c),
         isCharge: true,
       })),
     ],
@@ -120,10 +141,12 @@ export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
   const issues = [
     ...check.headerErrors,
     ...check.lines.flatMap((l) => l.errors.map((e: string) => `line ${l.lineNo}: ${e}`)),
+    ...lines.filter((l) => lineTotal(l) === null).map((l) => `line ${l.lineNo}: total is missing`),
+    ...charges.filter((c) => lineTotal(c) === null).map((c) => `line ${c.lineNo}: total is missing`),
   ];
   // Only these block the JSON: the vendor (code and GSTIN) and an internal part number on every line.
   // Other open points are still listed, but do not stop the JSON.
-  const BLOCKING = ['Vendor has no ERP vendor code', 'Vendor GSTIN is missing', 'Item code is not confirmed'];
+  const BLOCKING = ['Vendor has no ERP vendor code', 'Vendor GSTIN is missing', 'Item code is not confirmed', 'total is missing'];
   const blocking = issues.filter((i) => BLOCKING.some((b) => i.includes(b)));
   return { payload, issues, ok: blocking.length === 0 };
 }

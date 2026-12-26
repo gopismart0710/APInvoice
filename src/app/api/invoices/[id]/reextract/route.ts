@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { extractMultiPageInvoice, newUsageCollector, engineLabel } from '@/lib/extraction';
 import { vendorRulesFromRows } from '@/lib/vendor-rules';
 import { isChargeLine } from '@/lib/charge-line';
+import { autoPushGrpo } from '@/lib/auto-grpo';
 import { logExtractionUsage } from '@/lib/usage-log';
 import { effectivePartNoRule } from '@/lib/partNo';
 import { matchLineItems, resolveVendor, crossCheckBuyerGstin } from '@/lib/itemMatch';
@@ -156,6 +157,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
       include: { lineItems: true, vendor: true },
     });
 
+    if (updated.status === 'APPROVED') void autoPushGrpo(updated.id);
     return NextResponse.json({ invoice: updated });
   } catch (err) {
     console.error('[reextract]', err);

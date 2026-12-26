@@ -8,6 +8,7 @@ interface ClientRow {
   id: string;
   name: string;
   requiresApproval: boolean;
+  autoPushGrpo?: boolean;
   extractionNotes?: string | null;
   outputMode: 'EXCEL' | 'ERP' | 'BOTH';
   erpType: string | null;
@@ -887,6 +888,19 @@ export default function AdminPage() {
                               onChange={(e) => updateClient(selectedClient.id, { requiresApproval: e.target.checked })}
                             />
                             {selectedClient.requiresApproval ? 'Staff must approve' : 'Auto-approved'}
+                          </label>
+                        </LabeledRow>
+                        <LabeledRow label="Auto-push to SAP">
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              type="checkbox"
+                              checked={!!selectedClient.autoPushGrpo}
+                              disabled={savingClientId === selectedClient.id}
+                              onChange={(e) => updateClient(selectedClient.id, { autoPushGrpo: e.target.checked })}
+                            />
+                            {selectedClient.autoPushGrpo
+                              ? 'On: approved invoices with all items matched and no warnings go to SAP as draft GRPO'
+                              : 'Off: draft GRPO is pushed by hand'}
                           </label>
                         </LabeledRow>
                         <LabeledRow label="Output mode">

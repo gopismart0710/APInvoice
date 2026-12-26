@@ -13,6 +13,7 @@ model Client {
   id                String        @id @default(cuid())
   name              String
   requiresApproval  Boolean       @default(true)   // Q7: config per client — editable from /admin
+  autoPushGrpo      Boolean       @default(false)  // push the draft GRPO to SAP automatically when an invoice is clean (all items exact-matched, no warnings, vendor linked)
   outputMode        OutputMode    @default(EXCEL)   // Q11: excel / erp / both
   erpType           String?                          // "SAP", "TALLY", "ZOHO", etc.
   erpConfig         Json?                             // connection details for the ERP push

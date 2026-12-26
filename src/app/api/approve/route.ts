@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { autoPushGrpo } from '@/lib/auto-grpo';
 
 /**
  * POST /api/approve
@@ -44,6 +45,9 @@ export async function POST(req: NextRequest) {
     },
     include: { lineItems: true, vendor: true },
   });
+
+  // Approved and clean: push the draft GRPO automatically if the client has that switch on (never blocks the reply).
+  if (approve) void autoPushGrpo(invoice.id);
 
   return NextResponse.json({ invoice });
 }

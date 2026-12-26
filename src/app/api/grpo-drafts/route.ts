@@ -48,6 +48,10 @@ export async function GET(req: NextRequest) {
       rate: l.rate,
       discount: l.discount,
       gstRate: l.gstRate,
+      taxable: l.taxable,
+      cgst: l.cgst,
+      sgst: l.sgst,
+      igst: l.igst,
       total: l.total,
       description: l.description,
     })));

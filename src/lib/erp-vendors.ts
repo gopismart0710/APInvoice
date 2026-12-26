@@ -46,7 +46,7 @@ export async function fetchErpVendors(baseUrl: string, header: string, key: stri
  * Takes the ERP name and code for a vendor automatically, when its GSTIN matches exactly one ERP vendor
  * in the stored copy. Vendor type is left as it is. Does nothing when there is no match or several matches.
  */
-export async function linkErpName<T extends { id: string; gstin: string; name: string; vendorCode: string | null }>(
+export async function linkErpName<T extends { id: string; gstin: string; name: string; vendorCode: string | null; vendorType?: string | null }>(
   clientId: string,
   v: T,
 ): Promise<T> {
@@ -59,10 +59,12 @@ export async function linkErpName<T extends { id: string; gstin: string; name: s
   const hits = rows.filter((r: { gstins: string }) => r.gstins.split(',').includes(g));
   if (hits.length !== 1) return v;
   const h = hits[0];
-  if (h.vendorName === v.name && h.vendorCode === v.vendorCode) return v;
+  // Local (PO-matched) vendors: name only. Their code is not touched.
+  const isLocal = v.vendorType === 'LOCAL';
+  if (h.vendorName === v.name && (isLocal || h.vendorCode === v.vendorCode)) return v;
   const updated = await prisma.vendor.update({
     where: { id: v.id },
-    data: { name: h.vendorName, vendorCode: h.vendorCode },
+    data: isLocal ? { name: h.vendorName } : { name: h.vendorName, vendorCode: h.vendorCode },
   });
   return { ...v, name: updated.name, vendorCode: updated.vendorCode };
 }
@@ -107,8 +109,8 @@ export async function syncVendorCodes(clientId: string): Promise<VendorSyncResul
   }
 
   const locals = await prisma.vendor.findMany({
-    where: { clientId, vendorType: { not: 'LOCAL' } },
-    select: { id: true, gstin: true, name: true, vendorCode: true },
+    where: { clientId },
+    select: { id: true, gstin: true, name: true, vendorCode: true, vendorType: true },
   });
 
   let filled = 0;
@@ -117,7 +119,9 @@ export async function syncVendorCodes(clientId: string): Promise<VendorSyncResul
   let multipleMatch = 0;
   let renamed = 0;
   for (const v of locals) {
-    if (v.vendorCode) {
+    const isLocal = v.vendorType === 'LOCAL';
+    // Non-local vendors that already carry a code: keep the code, take the ERP name
+    if (!isLocal && v.vendorCode) {
       alreadySet++;
       const erpName = nameByCode.get(v.vendorCode);
       if (erpName && erpName !== v.name) {
@@ -129,11 +133,17 @@ export async function syncVendorCodes(clientId: string): Promise<VendorSyncResul
     const codes = [...(codesByGstin.get(v.gstin.trim().toUpperCase()) ?? [])];
     if (codes.length === 1) {
       const code = codes[0];
-      await prisma.vendor.update({
-        where: { id: v.id },
-        data: { vendorCode: code, name: nameByCode.get(code) || v.name },
-      });
-      filled++;
+      const erpName = nameByCode.get(code) || v.name;
+      if (isLocal) {
+        // PO-matched (local) vendors: name only. Their code and type are not touched.
+        if (erpName !== v.name) {
+          await prisma.vendor.update({ where: { id: v.id }, data: { name: erpName } });
+          renamed++;
+        }
+      } else {
+        await prisma.vendor.update({ where: { id: v.id }, data: { vendorCode: code, name: erpName } });
+        filled++;
+      }
     } else if (codes.length > 1) {
       multipleMatch++;
     } else {

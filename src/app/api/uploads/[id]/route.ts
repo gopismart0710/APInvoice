@@ -32,8 +32,14 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
         },
       })
     : [];
+  // Each invoice once, with what happened to it in this batch
+  const statusText: Record<string, string> = { SAVED: 'Saved', SKIPPED: 'Already saved', DUPLICATE: 'Already on file, not replaced' };
+  const statusById = new Map<string, string>();
+  for (const f of job.files) for (const id of f.invoiceIds) if (!statusById.has(id)) statusById.set(id, statusText[f.status] ?? f.status);
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const invoices = ids.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => !!r);
+  const invoices = [...statusById.keys()]
+    .map((id) => (byId.get(id) ? { ...byId.get(id)!, batchStatus: statusById.get(id) } : null))
+    .filter((r): r is NonNullable<typeof r> => !!r);
 
   return NextResponse.json(
     {

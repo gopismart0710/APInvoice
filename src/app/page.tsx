@@ -251,6 +251,7 @@ function AbstractTable({ invoices }: { invoices: Invoice[] }) {
           <th style={{ padding: '8px 6px' }}>Invoice</th>
           <th style={{ padding: '8px 6px' }}>Date</th>
           <th style={{ padding: '8px 6px' }}>Vendor</th>
+          <th style={{ padding: '8px 6px' }}>Status</th>
           <th style={{ padding: '8px 6px', textAlign: 'right' }}>Lines</th>
           <th style={{ padding: '8px 6px', textAlign: 'right' }}>Qty</th>
           <th style={{ padding: '8px 6px', textAlign: 'right' }}>Total ₹</th>
@@ -259,12 +260,14 @@ function AbstractTable({ invoices }: { invoices: Invoice[] }) {
       <tbody>
         {invoices.map((inv, k) => {
           const qty = (inv.lineItems ?? []).reduce((s, li) => s + (Number(li.qty) || 0), 0);
+          const status = (inv as Invoice & { batchStatus?: string }).batchStatus ?? 'Saved';
           return (
             <tr key={inv.id} style={{ borderBottom: '1px solid #eaecf0' }}>
               <td style={{ padding: '8px 6px' }}>{k + 1}</td>
               <td style={{ padding: '8px 6px' }}>{inv.invoiceNumber}</td>
               <td style={{ padding: '8px 6px' }}>{fmtDate(inv.invoiceDate)}</td>
               <td style={{ padding: '8px 6px' }}>{inv.vendor?.name ?? '—'}</td>
+              <td style={{ padding: '8px 6px', color: status === 'Saved' ? '#067647' : 'var(--text-muted)' }}>{status}</td>
               <td style={{ padding: '8px 6px', textAlign: 'right' }}>{inv.lineItems?.length ?? 0}</td>
               <td style={{ padding: '8px 6px', textAlign: 'right' }}>{qty.toLocaleString('en-IN')}</td>
               <td style={{ padding: '8px 6px', textAlign: 'right' }}>{fmtInr(inv.totalAmount)}</td>
@@ -274,7 +277,7 @@ function AbstractTable({ invoices }: { invoices: Invoice[] }) {
       </tbody>
       <tfoot>
         <tr style={{ fontWeight: 700 }}>
-          <td style={{ padding: '8px 6px' }} colSpan={4}>Total</td>
+          <td style={{ padding: '8px 6px' }} colSpan={5}>Total</td>
           <td style={{ padding: '8px 6px', textAlign: 'right' }}>{t.lines}</td>
           <td style={{ padding: '8px 6px', textAlign: 'right' }}>{t.qty.toLocaleString('en-IN')}</td>
           <td style={{ padding: '8px 6px', textAlign: 'right' }}>{fmtInr(t.amount)}</td>
@@ -590,7 +593,7 @@ export default function Home() {
   // A batch is read on the server in the background. This screen only sends it and follows its progress.
   const batchStatus = (s: string): BatchRowStatus => s.toLowerCase() as BatchRowStatus;
 
-  const finishServerBatch = (job: { invoices: Invoice[]; files: { status: string; name: string; detail: string | null }[] }, zipNotes: string[]) => {
+  const finishServerBatch = (job: { invoices: Invoice[]; files: { status: string; name: string; detail: string | null; invoiceIds?: string[] }[] }, zipNotes: string[]) => {
     setBatchProgress(null);
     setBatchLive([]);
     setBatchLiveInvoices([]);
@@ -603,9 +606,10 @@ export default function Home() {
       if (f.status === 'FAILED') notes.push(`Failed: ${f.name}: ${f.detail ?? 'not saved'}`);
       else if (f.status === 'SAVED' && f.detail?.includes('not saved')) notes.push(`${f.name}: ${f.detail}`);
     }
+    // Files whose invoice is already in the table above are not repeated here
     const skipped = job.files
-      .filter((f) => f.status === 'SKIPPED' || f.status === 'DUPLICATE')
-      .map((f) => (f.status === 'SKIPPED' ? `${f.name} (already saved)` : `${f.name} (${f.detail ?? 'duplicate'})`));
+      .filter((f) => (f.status === 'SKIPPED' || f.status === 'DUPLICATE') && !(f.invoiceIds?.length))
+      .map((f) => `${f.name} (${f.detail ?? 'already on file'})`);
     const abstract = { invoices: [...byNumber.values()], notes, skipped };
     setBatchAbstract(abstract);
     setLastAbstract(abstract);

@@ -321,6 +321,9 @@ export default function Home() {
   const [pendingUpload, setPendingUpload] = useState<{ files: { base64: string; mimeType: string }[]; fileName: string } | null>(null);
   const [duplicateInfo, setDuplicateInfo] = useState<{ invoiceNumber: string; status: string; totalAmount: string | null } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // A batch upload waits here for the user's choice on a duplicate (see handleFiles)
+  const duplicateResolver = useRef<((choice: 'cancel' | 'skipOne' | 'skipAll' | 'scan') => void) | null>(null);
+  const [duplicateInBatch, setDuplicateInBatch] = useState(false);
 
   /**
    * "Scan with camera" needs a working camera, which on a desktop/laptop usually means
@@ -446,7 +449,7 @@ export default function Home() {
   };
 
   // Returns null when saved, 'duplicate' when the duplicate prompt is open, or the error message.
-  const submitExtract = async (files: { base64: string; mimeType: string }[], fileName: string, confirmDuplicate = false, collected?: Invoice[]): Promise<string | null> => {
+  const submitExtract = async (files: { base64: string; mimeType: string }[], fileName: string, confirmDuplicate = false, collected?: Invoice[], quietDuplicate = false): Promise<string | null> => {
     setUploading(true);
     setUploadError(null);
     try {
@@ -460,8 +463,10 @@ export default function Home() {
       // Staff sometimes scan the same invoice twice by accident — server flags it
       // instead of silently overwriting. Hold the upload and ask before proceeding.
       if (data.duplicate) {
-        setPendingUpload({ files, fileName });
-        setDuplicateInfo(data.existing);
+        if (!quietDuplicate) {
+          setPendingUpload({ files, fileName });
+          setDuplicateInfo(data.existing);
+        }
         return 'duplicate';
       }
       await loadInvoices(clientId);
@@ -542,6 +547,8 @@ export default function Home() {
 
     const saved: string[] = [];
     const failed: string[] = [];
+    const skipped: string[] = [];
+    let skipAll = false;
     const collected: Invoice[] = [];
     let stoppedAt = -1;
     for (let i = 0; i < jobs.length; i++) {
@@ -551,13 +558,38 @@ export default function Home() {
       const files = await Promise.all(
         job.map(async (file) => ({ base64: await fileToBase64(file), mimeType: file.type })),
       );
-      const result = await submitExtract(files, label, false, collected);
+      const result = await submitExtract(files, label, false, collected, skipAll);
       if (result === null) {
         saved.push(label);
       } else if (result === 'duplicate') {
-        // The duplicate prompt is open. Stop here so the user can confirm or cancel it first.
-        stoppedAt = i;
-        break;
+        if (jobs.length === 1) {
+          // One file: the prompt is open and the user confirms or cancels it there, as before
+          stoppedAt = i;
+          break;
+        }
+        if (skipAll) {
+          skipped.push(label);
+          continue;
+        }
+        // Batch: wait for the user's choice on this duplicate, then carry on with the rest
+        const choice = await new Promise<'cancel' | 'skipOne' | 'skipAll' | 'scan'>((resolve) => {
+          duplicateResolver.current = resolve;
+          setDuplicateInBatch(true);
+        });
+        if (choice === 'cancel') {
+          stoppedAt = i;
+          break;
+        }
+        if (choice === 'skipOne' || choice === 'skipAll') {
+          if (choice === 'skipAll') skipAll = true;
+          skipped.push(label);
+          continue;
+        }
+        // Scan again anyway
+        const again = await submitExtract(files, label, true, collected);
+        if (again === null) saved.push(label);
+        else if (again === 'duplicate') { stoppedAt = i; break; }
+        else failed.push(`${label}: ${again}`);
       } else {
         failed.push(`${label}: ${result}`);
       }
@@ -571,6 +603,7 @@ export default function Home() {
     if ((jobs.length > 1 || batchInvoices.length > 1) && batchInvoices.length > 0) {
       const notes: string[] = [...zipNotes];
       for (const x of failed) notes.push(`Failed: ${x}`);
+      if (skipped.length > 0) notes.push(`Skipped, already in the system (${skipped.length}): ${skipped.join('; ')}`);
       if (stoppedAt >= 0) {
         const notSaved = jobs.slice(stoppedAt).map((j) => j.map((f) => f.name).join(', '));
         notes.push(`Stopped at a duplicate. Upload these again after you confirm or cancel it: ${notSaved.join('; ')}`);
@@ -582,6 +615,7 @@ export default function Home() {
       const parts: string[] = [`${saved.length} of ${jobs.length} upload(s) saved.`];
       if (zipNotes.length > 0) parts.push(`From the zip:\n${zipNotes.map((x) => `• ${x}`).join('\n')}`);
       if (failed.length > 0) parts.push(`Failed:\n${failed.map((x) => `• ${x}`).join('\n')}`);
+      if (skipped.length > 0) parts.push(`Skipped, already in the system:\n${skipped.map((x) => `• ${x}`).join('\n')}`);
       if (stoppedAt >= 0) {
         const notSaved = jobs.slice(stoppedAt).map((j) => `• ${j.map((f) => f.name).join(', ')}`);
         parts.push(`Stopped at a duplicate. After you confirm or cancel it, upload these again:\n${notSaved.join('\n')}`);
@@ -591,7 +625,18 @@ export default function Home() {
     }
   };
 
+  // Batch duplicate prompt: the waiting batch takes the choice. The single-file prompt works as before.
+  const chooseDuplicate = (choice: 'cancel' | 'skipOne' | 'skipAll' | 'scan') => {
+    setDuplicateInfo(null);
+    setPendingUpload(null);
+    setDuplicateInBatch(false);
+    const resolve = duplicateResolver.current;
+    duplicateResolver.current = null;
+    resolve?.(choice);
+  };
+
   const confirmDuplicateUpload = async () => {
+    if (duplicateResolver.current) return chooseDuplicate('scan');
     if (!pendingUpload) return;
     setDuplicateInfo(null);
     await submitExtract(pendingUpload.files, pendingUpload.fileName, true);
@@ -599,6 +644,7 @@ export default function Home() {
   };
 
   const cancelDuplicateUpload = () => {
+    if (duplicateResolver.current) return chooseDuplicate('cancel');
     setDuplicateInfo(null);
     setPendingUpload(null);
   };
@@ -1192,10 +1238,19 @@ export default function Home() {
               <p style={{ fontSize: 14, color: 'var(--text-muted)' }}>
                 Scan again only if this is a correction re-scan — it will replace the existing data.
               </p>
-              <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-                <button className="btn btn-outline" style={{ flex: 1 }} onClick={cancelDuplicateUpload}>Cancel</button>
-                <button className="btn btn-primary" style={{ flex: 1 }} onClick={confirmDuplicateUpload}>Scan Again Anyway</button>
-              </div>
+              {duplicateInBatch ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
+                  <button className="btn btn-primary" onClick={() => chooseDuplicate('skipOne')}>Skip this one and scan the rest</button>
+                  <button className="btn btn-outline" onClick={() => chooseDuplicate('skipAll')}>Skip all duplicates in this upload</button>
+                  <button className="btn btn-outline" onClick={confirmDuplicateUpload}>Scan again anyway</button>
+                  <button className="btn btn-outline" onClick={cancelDuplicateUpload}>Cancel the whole upload</button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+                  <button className="btn btn-outline" style={{ flex: 1 }} onClick={cancelDuplicateUpload}>Cancel</button>
+                  <button className="btn btn-primary" style={{ flex: 1 }} onClick={confirmDuplicateUpload}>Scan Again Anyway</button>
+                </div>
+              )}
             </div>
           </div>
         )}

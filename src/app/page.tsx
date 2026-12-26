@@ -234,7 +234,54 @@ function invoiceTotals(list: Invoice[]) {
 }
 
 function fmtDate(iso: string | null | undefined): string {
-  return iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+  if (!iso) return '—';
+  const d = new Date(iso);
+  // A date the browser cannot read (for example 24-Dec-2026) is shown as it was read
+  return Number.isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+/** The abstract of an upload: one row per invoice, numbered, with a total row. Used live and at the end. */
+function AbstractTable({ invoices }: { invoices: Invoice[] }) {
+  const t = invoiceTotals(invoices);
+  return (
+    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+      <thead>
+        <tr style={{ textAlign: 'left', borderBottom: '1px solid #d0d5dd' }}>
+          <th style={{ padding: '8px 6px' }}>S.No.</th>
+          <th style={{ padding: '8px 6px' }}>Invoice</th>
+          <th style={{ padding: '8px 6px' }}>Date</th>
+          <th style={{ padding: '8px 6px' }}>Vendor</th>
+          <th style={{ padding: '8px 6px', textAlign: 'right' }}>Lines</th>
+          <th style={{ padding: '8px 6px', textAlign: 'right' }}>Qty</th>
+          <th style={{ padding: '8px 6px', textAlign: 'right' }}>Total ₹</th>
+        </tr>
+      </thead>
+      <tbody>
+        {invoices.map((inv, k) => {
+          const qty = (inv.lineItems ?? []).reduce((s, li) => s + (Number(li.qty) || 0), 0);
+          return (
+            <tr key={inv.id} style={{ borderBottom: '1px solid #eaecf0' }}>
+              <td style={{ padding: '8px 6px' }}>{k + 1}</td>
+              <td style={{ padding: '8px 6px' }}>{inv.invoiceNumber}</td>
+              <td style={{ padding: '8px 6px' }}>{fmtDate(inv.invoiceDate)}</td>
+              <td style={{ padding: '8px 6px' }}>{inv.vendor?.name ?? '—'}</td>
+              <td style={{ padding: '8px 6px', textAlign: 'right' }}>{inv.lineItems?.length ?? 0}</td>
+              <td style={{ padding: '8px 6px', textAlign: 'right' }}>{qty.toLocaleString('en-IN')}</td>
+              <td style={{ padding: '8px 6px', textAlign: 'right' }}>{fmtInr(inv.totalAmount)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+      <tfoot>
+        <tr style={{ fontWeight: 700 }}>
+          <td style={{ padding: '8px 6px' }} colSpan={4}>Total</td>
+          <td style={{ padding: '8px 6px', textAlign: 'right' }}>{t.lines}</td>
+          <td style={{ padding: '8px 6px', textAlign: 'right' }}>{t.qty.toLocaleString('en-IN')}</td>
+          <td style={{ padding: '8px 6px', textAlign: 'right' }}>{fmtInr(t.amount)}</td>
+        </tr>
+      </tfoot>
+    </table>
+  );
 }
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -513,7 +560,7 @@ export default function Home() {
   };
 
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
-  const [batchAbstract, setBatchAbstract] = useState<{ invoices: Invoice[]; notes: string[] } | null>(null);
+  const [batchAbstract, setBatchAbstract] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[] } | null>(null);
 
   // Opens a zip in the browser and returns its PDFs and photos. Other files are listed as skipped.
   const expandZip = async (zipFile: File): Promise<{ files: File[]; skipped: string[] }> => {
@@ -677,12 +724,11 @@ export default function Home() {
     if ((jobs.length > 1 || batchInvoices.length > 1) && batchInvoices.length > 0) {
       const notes: string[] = [...zipNotes];
       for (const x of failed) notes.push(`Failed: ${x}`);
-      if (skipped.length > 0) notes.push(`Skipped, already in the system (${skipped.length}): ${skipped.join('; ')}`);
       if (stoppedAt >= 0) {
         const notSaved = jobs.slice(stoppedAt).map((j) => j.map((f) => f.name).join(', '));
         notes.push(`Stopped at a duplicate. Upload these again after you confirm or cancel it: ${notSaved.join('; ')}`);
       }
-      setBatchAbstract({ invoices: batchInvoices, notes });
+      setBatchAbstract({ invoices: batchInvoices, notes, skipped });
       return;
     }
     if (jobs.length > 1 || zipNotes.length > 0) {
@@ -1039,10 +1085,15 @@ export default function Home() {
                 <div style={{ fontWeight: 600 }}>
                   So far: {batchLiveInvoices.length} invoice(s) saved · {t.lines} item lines · ₹{fmtInr(t.amount)}
                 </div>
-                <div style={{ maxHeight: 280, overflowY: 'auto', marginTop: 6 }}>
+                {batchLiveInvoices.length > 0 && (
+                  <div style={{ marginTop: 6 }}>
+                    <AbstractTable invoices={batchLiveInvoices} />
+                  </div>
+                )}
+                <div style={{ maxHeight: 280, overflowY: 'auto', marginTop: 10 }}>
                   {batchLive.map((r, k) => (
                     <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0', borderBottom: '1px solid #eaecf0' }}>
-                      <span style={{ wordBreak: 'break-all' }}>{r.name}</span>
+                      <span style={{ wordBreak: 'break-all' }}>{k + 1}. {r.name}</span>
                       <span style={{ whiteSpace: 'nowrap', color: colour[r.status] }}>
                         {label[r.status]}{r.detail ? ` — ${r.detail}` : ''}
                       </span>
@@ -1276,42 +1327,16 @@ export default function Home() {
                     {batchAbstract.notes.map((n, i) => <div key={i}>• {n}</div>)}
                   </div>
                 )}
+                {batchAbstract.skipped.length > 0 && (
+                  <div style={{ fontSize: 13, color: '#667085', margin: '8px 0' }}>
+                    <strong>Skipped, already in the system ({batchAbstract.skipped.length}):</strong>
+                    <ol style={{ margin: '4px 0 0', paddingLeft: 22 }}>
+                      {batchAbstract.skipped.map((s, i) => <li key={i}>{s}</li>)}
+                    </ol>
+                  </div>
+                )}
                 <div style={{ maxHeight: 420, overflowY: 'auto', marginTop: 8 }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-                    <thead>
-                      <tr style={{ textAlign: 'left', borderBottom: '1px solid #d0d5dd' }}>
-                        <th style={{ padding: '8px 6px' }}>Invoice</th>
-                        <th style={{ padding: '8px 6px' }}>Date</th>
-                        <th style={{ padding: '8px 6px' }}>Vendor</th>
-                        <th style={{ padding: '8px 6px', textAlign: 'right' }}>Lines</th>
-                        <th style={{ padding: '8px 6px', textAlign: 'right' }}>Qty</th>
-                        <th style={{ padding: '8px 6px', textAlign: 'right' }}>Total ₹</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {batchAbstract.invoices.map((inv) => {
-                        const qty = (inv.lineItems ?? []).reduce((s, li) => s + (Number(li.qty) || 0), 0);
-                        return (
-                          <tr key={inv.id} style={{ borderBottom: '1px solid #eaecf0' }}>
-                            <td style={{ padding: '8px 6px' }}>{inv.invoiceNumber}</td>
-                            <td style={{ padding: '8px 6px' }}>{fmtDate(inv.invoiceDate)}</td>
-                            <td style={{ padding: '8px 6px' }}>{inv.vendor?.name ?? '—'}</td>
-                            <td style={{ padding: '8px 6px', textAlign: 'right' }}>{inv.lineItems?.length ?? 0}</td>
-                            <td style={{ padding: '8px 6px', textAlign: 'right' }}>{qty.toLocaleString('en-IN')}</td>
-                            <td style={{ padding: '8px 6px', textAlign: 'right' }}>{fmtInr(inv.totalAmount)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr style={{ fontWeight: 700 }}>
-                        <td style={{ padding: '8px 6px' }} colSpan={3}>Total</td>
-                        <td style={{ padding: '8px 6px', textAlign: 'right' }}>{t.lines}</td>
-                        <td style={{ padding: '8px 6px', textAlign: 'right' }}>{t.qty.toLocaleString('en-IN')}</td>
-                        <td style={{ padding: '8px 6px', textAlign: 'right' }}>{fmtInr(t.amount)}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
+                  <AbstractTable invoices={batchAbstract.invoices} />
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
                   <button className="btn btn-primary" onClick={() => setBatchAbstract(null)}>Close</button>

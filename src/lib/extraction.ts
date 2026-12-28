@@ -373,6 +373,10 @@ export async function extractPage(
         usage.outputTokens += outTok;
         usage.totalTokens += inTok + outTok;
       }
+      // A reply that is not complete JSON (cut off or malformed) is treated like a failed read,
+      // so this page is read by Gemini instead of failing the whole file.
+      const candidate = r.text.match(/\{[\s\S]*\}/);
+      JSON.parse(candidate ? candidate[0] : r.text);
       raw = r.text;
       done = true;
       engine = 'Claude';

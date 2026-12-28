@@ -405,8 +405,9 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
       // Vendor rules whose GSTIN is printed in this PDF apply to it: their layout hints, and first copy only.
       const matched = copyTexts ? matchedVendorRules(vendorRules, copyTexts) : [];
       ruleHint = matched.map((r) => r.hint).filter(Boolean).join('\n\n') || undefined;
-      if (copyTexts && matched.some((r) => r.firstCopyOnly)) {
+      if (copyTexts) {
         // Read only the ORIGINAL copy of a PDF that prints ORIGINAL, DUPLICATE, TRIPLICATE... copies.
+        // Applied to every PDF: firstCopyPageCount cuts only when the later copy repeats the first.
         const n = firstCopyPageCount(copyTexts);
         if (n < pageImages.length) {
           console.log(`[extract] vendor rule: ${pageImages.length} pages in several copies; reading the first ${n}`);

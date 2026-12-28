@@ -53,9 +53,16 @@ export async function pdfPageTexts(pdfBuffer: Buffer): Promise<string[] | null> 
  */
 export function firstCopyPageCount(pages: string[]): number {
   const compact = (t: string) => t.replace(/\s+/g, '');
-  const starts = pages.map((t, i) => (/PageNo:1of/.test(compact(t)) ? i : -1)).filter((i) => i >= 0);
-  if (starts.length < 2) return pages.length;
+  // The copy label sits in the title near the top of the page, e.g. "Tax Invoice (Original-INV)"
+  // or "ORIGINAL FOR RECIPIENT"; some layouts also print "Page No : 1 of N" at the start of each copy.
+  const head = (t: string) => compact(t).slice(0, 600);
+  const isOriginal = (t: string) => /PageNo:1of/.test(compact(t)) || /(ORIGINAL|\(Original)/.test(head(t));
+  const isCopy = (t: string) => /PageNo:1of/.test(compact(t)) || /(DUPLICATE|TRIPLICATE|QUADRUPLICATE|\((Duplicate|Triplicate|Quadruplicate))/.test(head(t));
+  const first = pages.findIndex(isOriginal);
+  if (first < 0) return pages.length;
+  const second = pages.findIndex((t, i) => i > first && isCopy(t));
+  if (second < 0) return pages.length;
   const header = (i: number) =>
-    compact(pages[i]).replace(/(ORIGINAL|DUPLICATE|TRIPLICATE|QUADRUPLICATE)/g, '').slice(0, 400);
-  return header(starts[0]) === header(starts[1]) ? starts[1] : pages.length;
+    compact(pages[i]).replace(/(ORIGINAL|DUPLICATE|TRIPLICATE|QUADRUPLICATE|Original|Duplicate|Triplicate|Quadruplicate)/g, '').slice(0, 400);
+  return header(first) === header(second) ? second : pages.length;
 }

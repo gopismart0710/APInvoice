@@ -36,6 +36,7 @@ type InvoiceForDraft = {
   invoiceLevelDiscount: string | null;
   totalAmount: string | null;
   irn?: string | null;
+  shipFromZip?: string | null;
   ewayBillNo?: string | null;
   cgst: string | null;
   sgst: string | null;

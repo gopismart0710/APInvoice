@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { canActOn } from '@/lib/invoice-access';
 import { remainingOnPoLine } from '@/lib/po-remaining';
 import { num } from '@/lib/dhanam';
 
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
 
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id }, include: { vendor: true } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
-  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
+  if (!canActOn(session, invoice)) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
   if (invoice.status === 'EXPORTED') return NextResponse.json({ error: 'Invoice already exported' }, { status: 409 });
@@ -67,7 +68,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (session.role === 'SCANNER') return NextResponse.json({ error: 'Scanner logins can only capture invoices' }, { status: 403 });
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
-  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
+  if (!canActOn(session, invoice)) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
   if (invoice.status === 'EXPORTED') return NextResponse.json({ error: 'Invoice already exported' }, { status: 409 });

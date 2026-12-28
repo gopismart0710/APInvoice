@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { canActOn } from '@/lib/invoice-access';
 import { Prisma } from '@prisma/client';
 import { extractMultiPageInvoice, newUsageCollector, engineLabel } from '@/lib/extraction';
 import { vendorRulesFromRows } from '@/lib/vendor-rules';
@@ -27,7 +28,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
 
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
-  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
+  if (!canActOn(session, invoice)) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
   if (invoice.status === 'EXPORTED') {

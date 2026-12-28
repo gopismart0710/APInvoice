@@ -44,9 +44,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ invoices: mine, summary: {} }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
+  // A CLIENT_STAFF login sees only the invoices it captured. A CLIENT_ADMIN sees all of them.
+  const ownOnly = session.role === 'CLIENT_STAFF' ? { capturedById: session.userId } : {};
   const found = await prisma.invoice.findMany({
     where: {
       clientId,
+      ...ownOnly,
       ...(status && status !== 'ALL' ? { status: status as never } : {}),
       ...(dateRange ? { createdAt: dateRange } : {}),
     },
@@ -70,7 +73,7 @@ export async function GET(req: NextRequest) {
 
   const grouped = await prisma.invoice.groupBy({
     by: ['status'],
-    where: { clientId, ...(dateRange ? { createdAt: dateRange } : {}) },
+    where: { clientId, ...ownOnly, ...(dateRange ? { createdAt: dateRange } : {}) },
     _count: { _all: true },
   });
   const summary: Record<string, number> = {};

@@ -13,7 +13,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
 
   const job = await prisma.uploadJob.findFirst({
-    where: session.role === 'SUPER_ADMIN' ? { id: params.id } : { id: params.id, clientId: session.clientId ?? '' },
+    where: session.role === 'SUPER_ADMIN' ? { id: params.id } : { id: params.id, userId: session.userId, clientId: session.clientId ?? '' },
     select: { id: true, status: true, files: { orderBy: { seq: 'asc' }, select: { id: true, seq: true, name: true, status: true, detail: true, invoiceIds: true } } },
   });
   if (!job) return NextResponse.json({ error: 'Upload not found' }, { status: 404 });

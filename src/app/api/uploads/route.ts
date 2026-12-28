@@ -59,7 +59,8 @@ export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   const active = { status: { in: ['RUNNING', 'MAPPING'] } };
-  const where = session.role === 'SUPER_ADMIN' ? active : { ...active, clientId: session.clientId ?? '' };
+  // Each login sees only its own running batch.
+  const where = session.role === 'SUPER_ADMIN' ? { ...active, userId: session.userId } : { ...active, userId: session.userId, clientId: session.clientId ?? '' };
   const job = await prisma.uploadJob.findFirst({ where, orderBy: { createdAt: 'desc' }, select: { id: true } });
   return NextResponse.json({ jobId: job?.id ?? null }, { headers: { 'Cache-Control': 'no-store' } });
 }

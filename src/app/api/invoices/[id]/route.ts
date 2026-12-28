@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { canActOn } from '@/lib/invoice-access';
 
 /**
  * DELETE /api/invoices/:id
@@ -17,7 +18,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
 
-  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
+  if (!canActOn(session, invoice)) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
   if (invoice.status !== 'EXPORTED' && invoice.status !== 'REJECTED') {

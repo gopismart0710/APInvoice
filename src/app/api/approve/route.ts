@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { canActOn } from '@/lib/invoice-access';
 import { autoPushGrpo } from '@/lib/auto-grpo';
 
 /**
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
 
   const target = await prisma.invoice.findUnique({ where: { id: invoiceId } });
   if (!target) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
-  if (session.role !== 'SUPER_ADMIN' && target.clientId !== session.clientId) {
+  if (!canActOn(session, target)) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
 

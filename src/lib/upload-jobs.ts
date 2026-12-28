@@ -93,7 +93,8 @@ async function processRow(clientId: string, session: SessionPayload, row: FileRo
         await prisma.invoice.updateMany({ where: { id: existingId, sourceFileSha256: null }, data: { sourceFileSha256: row.sha256 } });
       }
       const number = data.existing?.invoiceNumber ?? 'an invoice';
-      return await setRow(row.id, 'DUPLICATE', `${number} is already on file; not replaced`, existingId ? [existingId] : []);
+      const by = data.existing?.savedBy ? ` (saved by ${data.existing.savedBy})` : '';
+      return await setRow(row.id, 'DUPLICATE', `${number} is already on file${by}; not replaced`, existingId ? [existingId] : []);
     }
 
     if (res.ok) {

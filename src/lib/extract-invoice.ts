@@ -206,6 +206,10 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
     // e.g. correcting a bad first attempt), warn and let them confirm before replacing
     // whatever's already on file.
     if (existing && !confirmDuplicate) {
+      // Name the login that saved it, so the user knows who to ask (duplicates are checked across all logins).
+      const savedBy = existing.capturedById
+        ? await prisma.user.findUnique({ where: { id: existing.capturedById }, select: { name: true } })
+        : null;
       return {
         response: NextResponse.json({
           duplicate: true,
@@ -215,6 +219,7 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
             status: existing.status,
             totalAmount: existing.totalAmount,
             createdAt: existing.createdAt,
+            savedBy: savedBy?.name ?? null,
           },
         }),
       };

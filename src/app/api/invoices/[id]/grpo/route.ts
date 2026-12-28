@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { canActOn } from '@/lib/invoice-access';
 import { validateForGrpo } from '@/lib/grpo-validate';
 import { pushDraftGrpo } from '@/lib/grpo-push';
 
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id }, include: { vendor: true } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
-  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
+  if (!canActOn(session, invoice)) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
 
@@ -56,9 +57,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
   if (session.role === 'SCANNER') return NextResponse.json({ error: 'Scanner logins can only capture invoices' }, { status: 403 });
 
-  const invoice = await prisma.invoice.findUnique({ where: { id: params.id }, select: { clientId: true } });
+  const invoice = await prisma.invoice.findUnique({ where: { id: params.id }, select: { clientId: true, capturedById: true } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
-  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
+  if (!canActOn(session, invoice)) {
     return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
   }
 

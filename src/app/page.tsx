@@ -376,7 +376,7 @@ export default function Home() {
   const [dateFilter, setDateFilter] = useState<string>(''); // '' = all dates, else YYYY-MM-DD
   const [summary, setSummary] = useState<Record<string, number>>({});
   const [pendingUpload, setPendingUpload] = useState<{ files: { base64: string; mimeType: string }[]; fileName: string } | null>(null);
-  const [duplicateInfo, setDuplicateInfo] = useState<{ invoiceNumber: string; status: string; totalAmount: string | null } | null>(null);
+  const [duplicateInfo, setDuplicateInfo] = useState<{ invoiceNumber: string; status: string; totalAmount: string | null; savedBy?: string | null } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // A batch upload waits here for the user's choice on a duplicate (see handleFiles)
   const duplicateResolver = useRef<((choice: 'cancel' | 'skipOne' | 'skipAll') => void) | null>(null);
@@ -1513,6 +1513,7 @@ export default function Home() {
               <h3 style={{ marginTop: 0 }}>This invoice looks like a duplicate</h3>
               <p style={{ fontSize: 14 }}>
                 Invoice <strong>{duplicateInfo.invoiceNumber}</strong> is already in the system
+                {duplicateInfo.savedBy ? <> saved by <strong>{duplicateInfo.savedBy}</strong></> : null}
                 (status: {STATUS_LABEL[duplicateInfo.status] ?? duplicateInfo.status}
                 {duplicateInfo.totalAmount ? `, total ₹${duplicateInfo.totalAmount}` : ''}).
               </p>

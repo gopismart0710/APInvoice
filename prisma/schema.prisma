@@ -239,6 +239,7 @@ model Invoice {
   shipToAddress     String?                              // delivery address, as printed (often same as bill-to)
   irn               String?                              // IRN printed on the invoice header
   ewayBillNo        String?                              // e-way bill number printed on the invoice header
+  shipFromZip       String?                              // pincode of the ship-from location, from the ERP vendor match (sent as U_ZipCode in the GRPO header)
   buyerGstinMatched Boolean?                            // Q3: cross-check of our own GST number in the invoice
   taxableAmount     String?
   cgst              String?

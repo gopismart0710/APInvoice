@@ -849,11 +849,15 @@ export default function Home() {
       setLastAbstract(abstract);
       return;
     }
-    if (jobs.length > 1 || zipNotes.length > 0) {
-      const parts: string[] = [`${saved.length} of ${jobs.length} upload(s) saved.`];
+    if (jobs.length > 1 || zipNotes.length > 0 || skipped.length > 0) {
+      // One file that was already saved (same fingerprint): say so, instead of staying silent
+      const onlyAlreadySaved = jobs.length === 1 && saved.length === 0 && skipped.length > 0;
+      const parts: string[] = onlyAlreadySaved
+        ? [`${jobs[0][0].name} is already in the system, so it was not read again.`]
+        : [`${saved.length} of ${jobs.length} upload(s) saved.`];
       if (zipNotes.length > 0) parts.push(`From the zip:\n${zipNotes.map((x) => `• ${x}`).join('\n')}`);
       if (failed.length > 0) parts.push(`Failed:\n${failed.map((x) => `• ${x}`).join('\n')}`);
-      if (skipped.length > 0) parts.push(`Skipped, already in the system:\n${skipped.map((x) => `• ${x}`).join('\n')}`);
+      if (skipped.length > 0 && !onlyAlreadySaved) parts.push(`Skipped, already in the system:\n${skipped.map((x) => `• ${x}`).join('\n')}`);
       if (stoppedAt >= 0) {
         const notSaved = jobs.slice(stoppedAt).map((j) => `• ${j.map((f) => f.name).join(', ')}`);
         parts.push(`Stopped at a duplicate. After you confirm or cancel it, upload these again:\n${notSaved.join('\n')}`);

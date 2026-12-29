@@ -1413,7 +1413,7 @@ export default function Home() {
           <div className="detail-overlay" style={{ zIndex: 60 }} onClick={closeItemModal}>
             <div
               className="detail-panel"
-              style={{ maxWidth: 720, width: '92vw' }}
+              style={{ maxWidth: 1100, width: '95vw' }}
               onClick={(e) => e.stopPropagation()}
               onKeyDown={(e) => { if (e.key === 'Escape') closeItemModal(); }}
             >

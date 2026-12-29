@@ -214,7 +214,7 @@ const ANTHROPIC_MODEL = (process.env.ANTHROPIC_MODEL || '').trim() || 'claude-ha
 // The model name to record in the usage log for invoice extraction.
 export const USED_MODEL = PROVIDER === 'anthropic' ? ANTHROPIC_MODEL : MODEL;
 
-export async function callAnthropic(base64Data: string, mimeType: string, prompt: string): Promise<{ text: string; usage?: { input_tokens?: number; output_tokens?: number } }> {
+export async function callAnthropic(base64Data: string, mimeType: string, prompt: string): Promise<{ text: string; usage?: { input_tokens?: number; output_tokens?: number }; stopReason?: string }> {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -240,7 +240,7 @@ export async function callAnthropic(base64Data: string, mimeType: string, prompt
     .filter((b: { type: string }) => b.type === 'text')
     .map((b: { text: string }) => b.text)
     .join('');
-  return { text, usage: json.usage };
+  return { text, usage: json.usage, stopReason: json.stop_reason };
 }
 
 function isRetryable(err: unknown): boolean {
@@ -363,26 +363,36 @@ export async function extractPage(
   let engine = '';
   if (PROVIDER === 'anthropic' && !forceGemini && !isTextPage) {
     // If Claude fails (outage, key, timeout) after its retries, the page falls back to Gemini below.
-    try {
-      const r = await withRetry(() => callAnthropic(base64Data, mimeType, promptText));
-      if (usage) {
-        const inTok = r.usage?.input_tokens ?? 0;
-        const outTok = r.usage?.output_tokens ?? 0;
-        usage.calls += 1;
-        usage.promptTokens += inTok;
-        usage.outputTokens += outTok;
-        usage.totalTokens += inTok + outTok;
+    // A reply that is not valid JSON gets one more Claude try, with a stricter instruction, before Gemini.
+    const retryPrompt = promptText + ' Your previous reply was not valid JSON. Return the same invoice again as compact, valid JSON only: no line breaks inside strings, no trailing commas, no text outside the object.';
+    for (let attempt = 1; attempt <= 2 && !done; attempt++) {
+      let lastStop = '';
+      try {
+        const r = await withRetry(() => callAnthropic(base64Data, mimeType, attempt === 1 ? promptText : retryPrompt));
+        lastStop = r.stopReason ?? '';
+        if (usage) {
+          const inTok = r.usage?.input_tokens ?? 0;
+          const outTok = r.usage?.output_tokens ?? 0;
+          usage.calls += 1;
+          usage.promptTokens += inTok;
+          usage.outputTokens += outTok;
+          usage.totalTokens += inTok + outTok;
+        }
+        const candidate = r.text.match(/\{[\s\S]*\}/);
+        JSON.parse(candidate ? candidate[0] : r.text);
+        raw = r.text;
+        done = true;
+        engine = 'Claude';
+      } catch (err) {
+        if (!(err instanceof SyntaxError)) {
+          // Outage, key or timeout: no point retrying Claude, go to Gemini.
+          console.error('[extract] Claude read failed, using Gemini for this page:', err instanceof Error ? err.message : err);
+          break;
+        }
+        console.error(`[extract] Claude reply not valid JSON (attempt ${attempt}, stop_reason ${lastStop || 'unknown'}): ${err.message}`);
       }
-      // A reply that is not complete JSON (cut off or malformed) is treated like a failed read,
-      // so this page is read by Gemini instead of failing the whole file.
-      const candidate = r.text.match(/\{[\s\S]*\}/);
-      JSON.parse(candidate ? candidate[0] : r.text);
-      raw = r.text;
-      done = true;
-      engine = 'Claude';
-    } catch (err) {
-      console.error('[extract] Claude read failed, using Gemini for this page:', err instanceof Error ? err.message : err);
     }
+    if (!done) console.error('[extract] Claude gave no valid JSON after retry, using Gemini for this page');
   }
   if (!done && THINKING_LEVEL) {
     try {

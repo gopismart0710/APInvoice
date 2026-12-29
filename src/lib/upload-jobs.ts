@@ -80,6 +80,14 @@ async function processRow(clientId: string, session: SessionPayload, row: FileRo
       fileName: row.name,
       confirmDuplicate: false,
       deferItemMatch: true,
+      // Show the page count while a multi-page file is read, e.g. "Reading page 3 of 6".
+      onProgress: (done: number, total: number) => {
+        if (total > 1) {
+          prisma.uploadJobFile
+            .update({ where: { id: row.id }, data: { detail: `Reading page ${done} of ${total}` } })
+            .catch(() => undefined);
+        }
+      },
       onSaved: async (invoiceId: string) => {
         earlyIds.push(invoiceId);
         await prisma.uploadJobFile.update({ where: { id: row.id }, data: { status: 'SAVED', invoiceIds: [...earlyIds] } });

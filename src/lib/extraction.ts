@@ -549,9 +549,18 @@ export async function extractMultiPageInvoice(
   forceGemini = false,
   customPrompt?: string,
   rules: VendorRuleSpec[] = DEFAULT_VENDOR_RULES,
+  onProgress?: (done: number, total: number) => void,
 ): Promise<MergedInvoice> {
+  // onProgress reports each page as it finishes, so the screen can show "Reading page 3 of 6".
+  let finished = 0;
   const pages = await Promise.all(
-    pageImages.map((p) => extractPage(p.base64, p.mimeType, vendorHint, usage, forceGemini, customPrompt)),
+    pageImages.map((p) =>
+      extractPage(p.base64, p.mimeType, vendorHint, usage, forceGemini, customPrompt).then((r) => {
+        finished += 1;
+        if (onProgress) onProgress(finished, pageImages.length);
+        return r;
+      }),
+    ),
   );
 
   const firstNonEmpty = (key: keyof ExtractedPage): string => {

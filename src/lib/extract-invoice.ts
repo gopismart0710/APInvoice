@@ -124,7 +124,7 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
       merged = preExtracted;
     } else {
       try {
-        merged = await extractMultiPageInvoice(pageImages, hint, usage, false, customPrompt, vendorRules);
+        merged = await extractMultiPageInvoice(pageImages, hint, usage, false, customPrompt, vendorRules, body.onProgress);
       } catch (e) {
         await logExtractionUsage({ clientId, kind: 'EXTRACT', pages: pageImages.length, usage, ok: false, errorNote: String(e) });
         throw e;

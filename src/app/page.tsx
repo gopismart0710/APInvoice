@@ -337,6 +337,12 @@ const lineTax = (li: { cgst?: string | null; sgst?: string | null; igst?: string
 
 const PAGE_SIZE = 25;
 
+/** m:ss for an elapsed time in milliseconds. */
+function fmtElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
 export default function Home() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [clients, setClients] = useState<ClientRow[]>([]);
@@ -564,6 +570,9 @@ export default function Home() {
   };
 
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
+  // When the batch and each file started, for the elapsed times and the time-left estimate.
+  const batchStartRef = useRef<number>(0);
+  const fileStartRef = useRef<Map<string, number>>(new Map());
   const [batchAbstract, setBatchAbstract] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[] } | null>(null);
   // The finished batch, shown on the page below the live list (not in a popup)
   const [batchDone, setBatchDone] = useState<{ invoices: Invoice[]; notes: string[]; skipped: string[]; alreadySaved: number } | null>(null);
@@ -628,15 +637,29 @@ export default function Home() {
         const res = await fetch(`/api/uploads/${jobId}`, { cache: 'no-store' });
         if (!res.ok) throw new Error(`status ${res.status}`);
         const job = await res.json();
-        setBatchLive(job.files.map((f: { name: string; status: string; detail: string | null }) => ({
-          name: f.name,
-          status: batchStatus(f.status),
-          detail: f.detail ?? undefined,
-        })));
-        setBatchLiveInvoices(job.invoices);
+        // Start times: the first poll that sees a file reading starts its clock.
+        const now = Date.now();
+        job.files.forEach((f: { name: string; status: string }) => {
+          if (f.status === 'READING' && !fileStartRef.current.has(f.name)) fileStartRef.current.set(f.name, now);
+        });
         const done = job.files.filter((f: { status: string }) => f.status !== 'WAITING' && f.status !== 'READING').length;
         const reading = job.files.find((f: { status: string }) => f.status === 'READING');
-        setBatchProgress(reading ? `${done + 1} of ${job.files.length}: ${reading.name}` : `${done} of ${job.files.length}`);
+        const readingFor = reading ? fmtElapsed(now - (fileStartRef.current.get(reading.name) ?? now)) : '';
+        setBatchLive(job.files.map((f: { name: string; status: string; detail: string | null }) => {
+          const started = f.status === 'READING' ? fileStartRef.current.get(f.name) : undefined;
+          const detail = started !== undefined
+            ? [f.detail, fmtElapsed(now - started)].filter(Boolean).join(' · ')
+            : (f.detail ?? undefined);
+          return { name: f.name, status: batchStatus(f.status), detail: detail || undefined };
+        }));
+        setBatchLiveInvoices(job.invoices);
+        // Time left: average time per finished file so far, times the files still to do.
+        const elapsedBatch = now - batchStartRef.current;
+        const left = done > 0 ? Math.round((elapsedBatch / done) * (job.files.length - done) / 60000) : null;
+        const leftText = left === null ? '' : left < 1 ? ' · under a minute left' : ` · about ${left} min left`;
+        setBatchProgress(reading
+          ? `${done + 1} of ${job.files.length}: ${reading.name} · ${readingFor} running${leftText}`
+          : `${done} of ${job.files.length}${leftText}`);
         if (job.status === 'MAPPING') setBatchProgress('Matching items to the item list…');
         if (job.status === 'DONE') return finishServerBatch(job, zipNotes);
       } catch {
@@ -650,6 +673,8 @@ export default function Home() {
   const startServerBatch = async (jobs: File[][], zipNotes: string[], shas: (string | null)[]) => {
     if (!clientId) return;
     setBatchDone(null);
+    batchStartRef.current = Date.now();
+    fileStartRef.current = new Map();
     setUploading(true);
     setUploadError(null);
     setBatchLive(jobs.map((j) => ({ name: j.map((f) => f.name).join(', '), status: 'waiting' as BatchRowStatus })));

@@ -85,7 +85,7 @@ export async function GET(req: NextRequest) {
     if (r.matchAttribute) partsByItem.get(r.internalCode)!.add(r.matchAttribute);
   }
   const seen = new Set<string>();
-  const items: { internalCode: string; internalDesc: string; partNos: string[]; make: string | null; vehicle: string | null }[] = [];
+  const items: { internalCode: string; internalDesc: string; partNos: string[]; make: string | null; vehicle: string | null; pendingQty: number; pendingPos: string[] }[] = [];
   for (const r of rows) {
     if (seen.has(r.internalCode)) continue;
     seen.add(r.internalCode);
@@ -95,8 +95,39 @@ export async function GET(req: NextRequest) {
       partNos: [...(partsByItem.get(r.internalCode) ?? [])],
       make: null,
       vehicle: null,
+      pendingQty: 0,
+      pendingPos: [],
     });
     if (items.length >= 25) break;
+  }
+
+  // Pending PO = open qty of the item on the client's synced PO lines (any vendor synced so far).
+  // A PO line's description starts with the item code ("321270 · name"), so match that.
+  const codes = items.map((it) => it.internalCode);
+  const pendingByItem = new Map<string, { qty: number; pos: Set<string> }>();
+  if (codes.length > 0) {
+    const poLines = await prisma.purchaseOrderLine.findMany({
+      where: {
+        purchaseOrder: { clientId: invoice.clientId },
+        OR: codes.flatMap((c) => [{ itemDescription: c }, { itemDescription: { startsWith: c + ' ' } }]),
+      },
+      select: { openQty: true, itemDescription: true, purchaseOrder: { select: { poNumber: true } } },
+    });
+    for (const pl of poLines) {
+      const open = Number(pl.openQty) || 0;
+      if (open <= 0) continue;
+      const code = (pl.itemDescription ?? '').split(' ')[0];
+      if (!codes.includes(code)) continue;
+      const cur = pendingByItem.get(code) ?? { qty: 0, pos: new Set<string>() };
+      cur.qty += open;
+      cur.pos.add(pl.purchaseOrder.poNumber);
+      pendingByItem.set(code, cur);
+    }
+    for (const it of items) {
+      const pend = pendingByItem.get(it.internalCode);
+      it.pendingQty = pend ? pend.qty : 0;
+      it.pendingPos = pend ? [...pend.pos] : [];
+    }
   }
 
   // Add make and vehicle from the ERP, if the ERP connection is set up.

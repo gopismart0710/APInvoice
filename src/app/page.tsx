@@ -989,7 +989,7 @@ export default function Home() {
   const [itemModal, setItemModal] = useState<{ invoiceId: string; lineId: string; printedCode: string; description: string } | null>(null);
   const [itemQuery, setItemQuery] = useState('');
   const [itemScope, setItemScope] = useState<'all' | 'code' | 'desc'>('all');
-  const [itemResults, setItemResults] = useState<{ internalCode: string; internalDesc: string; partNos: string[]; make: string | null; vehicle: string | null }[]>([]);
+  const [itemResults, setItemResults] = useState<{ internalCode: string; internalDesc: string; partNos: string[]; make: string | null; vehicle: string | null; pendingQty: number; pendingPos: string[] }[]>([]);
   const [itemSearching, setItemSearching] = useState(false);
   const itemReq = useRef(0);
   useEffect(() => {
@@ -1467,6 +1467,7 @@ export default function Home() {
                         <th style={{ padding: '8px 12px', fontWeight: 600 }}>Description</th>
                         <th style={{ padding: '8px 12px', fontWeight: 600 }}>Make</th>
                         <th style={{ padding: '8px 12px', fontWeight: 600 }}>Vehicle</th>
+                        <th style={{ padding: '8px 12px', fontWeight: 600 }}>Pending PO</th>
                         <th style={{ padding: '8px 12px' }} />
                       </tr>
                     </thead>
@@ -1478,6 +1479,14 @@ export default function Home() {
                           <td style={{ padding: '8px 12px' }}>{it.internalDesc}</td>
                           <td style={{ padding: '8px 12px' }}>{it.make || '—'}</td>
                           <td style={{ padding: '8px 12px' }}>{it.vehicle || '—'}</td>
+                          <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>
+                            {it.pendingQty > 0 ? (
+                              <>
+                                <strong>{it.pendingQty}</strong>
+                                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>PO {it.pendingPos.join(', ')}</div>
+                              </>
+                            ) : '—'}
+                          </td>
                           <td style={{ padding: '8px 12px', textAlign: 'right' }}>
                             <button className="btn btn-primary btn-sm" disabled={confirmBusy === itemModal.lineId} onClick={() => chooseItem(it)}>
                               Select

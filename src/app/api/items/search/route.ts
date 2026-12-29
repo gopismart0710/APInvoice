@@ -13,14 +13,15 @@ async function erpItemInfo(erp: ErpConnection, clientId: string, itemCode: strin
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.info;
   let info: { make: string | null; vehicle: string | null } | null = null;
   try {
-    const res = await fetch(`${erp.baseUrl}/api/items/search?q=${encodeURIComponent(itemCode)}`, {
+    // The ERP's item search returns { data: [...] } with make, vehicle and stockQty per item.
+    const res = await fetch(`${erp.baseUrl}/api/po/items/search?q=${encodeURIComponent(itemCode)}&page=1&pageSize=5`, {
       headers: { accept: 'application/json', [erp.header]: erp.key },
       cache: 'no-store',
       signal: AbortSignal.timeout(5000),
     });
     if (res.ok) {
       const data: any = await res.json();
-      const rows: any[] = Array.isArray(data) ? data : data?.rows ?? data?.items ?? [];
+      const rows: any[] = Array.isArray(data) ? data : data?.data ?? data?.rows ?? data?.items ?? [];
       const row = rows.find((r) => String(r.itemCode ?? '').trim() === itemCode);
       if (row) info = { make: row.make ? String(row.make) : null, vehicle: row.vehicle ? String(row.vehicle) : null };
     }

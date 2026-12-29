@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { canSeeInvoice } from '@/lib/invoice-access';
 import { remainingOnPoLine } from '@/lib/po-remaining';
 import { num } from '@/lib/dhanam';
 
@@ -16,8 +17,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string;
 
   const invoice = await prisma.invoice.findUnique({ where: { id: params.id }, include: { vendor: true } });
   if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
-  if (session.role !== 'SUPER_ADMIN' && invoice.clientId !== session.clientId) {
-    return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
+  if (!canSeeInvoice(session, invoice)) {
+    return NextResponse.json({ error: 'Not authorized for this invoice' }, { status: 403 });
   }
   const line = await prisma.lineItem.findFirst({ where: { id: params.lineId, invoiceId: invoice.id } });
   if (!line) return NextResponse.json({ error: 'Line not found' }, { status: 404 });

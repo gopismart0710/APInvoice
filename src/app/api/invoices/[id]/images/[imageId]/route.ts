@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { canSeeInvoice } from '@/lib/invoice-access';
 
 /** GET /api/invoices/:id/images/:imageId — the stored scan page itself. */
 export async function GET(_req: NextRequest, { params }: { params: { id: string; imageId: string } }) {
@@ -11,11 +12,11 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string;
 
   const page = await prisma.invoicePage.findUnique({
     where: { id: params.imageId },
-    include: { invoice: { select: { id: true, clientId: true } } },
+    include: { invoice: { select: { id: true, clientId: true, capturedById: true } } },
   });
   if (!page || page.invoice.id !== params.id) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  if (session.role !== 'SUPER_ADMIN' && page.invoice.clientId !== session.clientId) {
-    return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
+  if (!canSeeInvoice(session, page.invoice)) {
+    return NextResponse.json({ error: 'Not authorized for this invoice' }, { status: 403 });
   }
 
   return new NextResponse(new Uint8Array(page.data), {

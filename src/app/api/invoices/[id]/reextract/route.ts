@@ -101,6 +101,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
 
     const lineItemRows = merged.lineItems.map((li, idx) => ({
       pageNumber: li.pageNumber,
+      lineNo: idx + 1,
       vendorItemCode: li.vendorItemCode,
       matchedInternalCode: matched[idx]?.internalCode,
       matched: matched[idx]?.matched ?? false,

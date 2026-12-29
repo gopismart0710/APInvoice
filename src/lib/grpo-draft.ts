@@ -109,11 +109,11 @@ export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
     invoiceLevelDiscount: num(inv.invoiceLevelDiscount) ?? 0,
     invoiceTotal: num(inv.totalAmount),
     lines: [
-      ...lines.map((l) => {
+      ...lines.map((l, idx) => {
         const qty = num(l.qty);
         const rate = num(l.rate);
         return {
-          lineNo: l.lineNo,
+          lineNo: l.lineNo ?? idx + 1, // older saves have no number: use the line's position
           itemCode: l.matchedInternalCode ?? ITEM_PLACEHOLDER,
           vendorItemCode: l.vendorItemCode,
           description: l.description,

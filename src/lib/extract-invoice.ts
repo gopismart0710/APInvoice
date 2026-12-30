@@ -306,6 +306,14 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
       isCharge: isChargeLine({ ...li, isCharge: li.isCharge }),
     }));
 
+    // Read and checked (not a duplicate): tell a batch screen the numbers at once, before the save.
+    if (typeof body.onRead === 'function') {
+      try {
+        body.onRead({ invoiceNumber, lineCount: merged.lineItems.length, totalAmount: merged.totalAmount ?? '' });
+      } catch (e) {
+        console.error('[extract] onRead failed', e); // never fail the upload over the preview
+      }
+    }
     // A re-upload of the same invoice number (e.g. pages uploaded one at a time by
     // mistake, or a corrected re-scan) fully REPLACES the header and line items —
     // never silently keeps stale data from an earlier partial upload.

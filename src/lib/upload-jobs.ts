@@ -32,18 +32,27 @@ export async function runUploadJobs(): Promise<void> {
   }
 }
 
+// How many files are read at the same time (UPLOAD_PARALLEL, default 2).
+const PARALLEL = Math.max(1, Math.min(4, Number(process.env.UPLOAD_PARALLEL) || 2));
+
 async function runJob(jobId: string): Promise<void> {
   const job = await prisma.uploadJob.findUniqueOrThrow({ where: { id: jobId } });
   // The same permissions as the person who started the upload; the pipeline reads only these fields.
   const session = { userId: job.userId ?? '', role: job.role, clientId: job.clientId, email: '', name: '' } as unknown as SessionPayload;
-  for (;;) {
-    const row = (await prisma.uploadJobFile.findFirst({
-      where: { jobId, status: 'WAITING' },
-      orderBy: { seq: 'asc' },
-    })) as FileRow | null;
-    if (!row) break;
-    await processRow(job.clientId, session, row);
-  }
+  const worker = async () => {
+    for (;;) {
+      const next = (await prisma.uploadJobFile.findFirst({
+        where: { jobId, status: 'WAITING' },
+        orderBy: { seq: 'asc' },
+      })) as FileRow | null;
+      if (!next) break;
+      // Claim the file first, so two workers never read the same one.
+      const claimed = await prisma.uploadJobFile.updateMany({ where: { id: next.id, status: 'WAITING' }, data: { status: 'READING' } });
+      if (claimed.count === 0) continue;
+      await processRow(job.clientId, session, next);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, () => worker()));
   // Last step: match the items of every invoice saved in this batch, then the batch is done
   await prisma.uploadJob.update({ where: { id: jobId }, data: { status: 'MAPPING' } });
   const saved = (await prisma.uploadJobFile.findMany({ where: { jobId, status: 'SAVED' }, select: { invoiceIds: true } })) as { invoiceIds: string[] }[];
@@ -63,8 +72,8 @@ async function setRow(id: string, status: string, detail: string | null, invoice
 }
 
 async function processRow(clientId: string, session: SessionPayload, row: FileRow): Promise<void> {
-  await prisma.uploadJobFile.update({ where: { id: row.id }, data: { status: 'READING' } });
   const earlyIds: string[] = []; // invoices already saved from this file (kept if a later step fails)
+  const reads: string[] = [];    // what was read from this file, shown while it is saved
   try {
     // 1. Already saved? Skip without reading.
     if (row.sha256) {
@@ -87,6 +96,15 @@ async function processRow(clientId: string, session: SessionPayload, row: FileRo
             .update({ where: { id: row.id }, data: { detail: `Reading page ${done} of ${total}` } })
             .catch(() => undefined);
         }
+      },
+      // Shown on the row as soon as the file is read (not a duplicate), before it is saved.
+      onRead: (info: { invoiceNumber: string; lineCount: number; totalAmount: string }) => {
+        const amt = Number(info.totalAmount);
+        const shown = Number.isFinite(amt) ? amt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : info.totalAmount;
+        reads.push(`${info.invoiceNumber} · ${info.lineCount} item${info.lineCount === 1 ? '' : 's'} · ₹${shown}`);
+        prisma.uploadJobFile
+          .update({ where: { id: row.id }, data: { detail: `Read: ${reads.join('; ')} · saving…` } })
+          .catch(() => undefined);
       },
       onSaved: async (invoiceId: string) => {
         earlyIds.push(invoiceId);

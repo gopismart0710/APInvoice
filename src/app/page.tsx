@@ -624,7 +624,9 @@ export default function Home() {
       .map((f) => `${f.name} (${f.detail ?? 'already on file'})`);
     // Files whose invoice was already saved (same file uploaded again) are counted, not read again
     const alreadySaved = job.files.filter((f) => f.status === 'SKIPPED').length;
-    const abstract = { invoices: [...byNumber.values()], notes, skipped, alreadySaved };
+    // Newest first (by the time each invoice was saved)
+    const newestFirst = [...byNumber.values()].sort((a, b) => String((b as { createdAt?: string }).createdAt ?? '').localeCompare(String((a as { createdAt?: string }).createdAt ?? '')));
+    const abstract = { invoices: newestFirst, notes, skipped, alreadySaved };
     setBatchDone(abstract);
     setLastAbstract(abstract);
     if (clientId) void loadInvoices(clientId);
@@ -1551,9 +1553,6 @@ export default function Home() {
                 (status: {STATUS_LABEL[duplicateInfo.status] ?? duplicateInfo.status}
                 {duplicateInfo.totalAmount ? `, total ₹${duplicateInfo.totalAmount}` : ''}).
               </p>
-              <p style={{ fontSize: 14, color: 'var(--text-muted)' }}>
-                Scan again only if this is a correction re-scan — it will replace the existing data.
-              </p>
               {duplicateInBatch ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
                   <button className="btn btn-primary" onClick={() => chooseDuplicate('skipOne')}>Skip this one and scan the rest</button>
@@ -1562,8 +1561,7 @@ export default function Home() {
                 </div>
               ) : (
                 <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-                  <button className="btn btn-outline" style={{ flex: 1 }} onClick={cancelDuplicateUpload}>Cancel</button>
-                  <button className="btn btn-primary" style={{ flex: 1 }} onClick={confirmDuplicateUpload}>Scan Again Anyway</button>
+                  <button className="btn btn-primary" style={{ flex: 1 }} onClick={cancelDuplicateUpload}>Close</button>
                 </div>
               )}
             </div>
@@ -1694,6 +1692,23 @@ export default function Home() {
               </div>
               <button className="btn btn-outline btn-sm" onClick={() => setSelected(null)}>Close</button>
             </div>
+
+            {user?.role === 'CLIENT_ADMIN' && (pageImgs.length > 0 || pdfId) && (
+              <button
+                className="btn btn-outline btn-sm"
+                style={{ marginBottom: 10 }}
+                onClick={async () => {
+                  if (!selected) return;
+                  if (!window.confirm('Delete the scanned copies of this invoice? The invoice data stays. This cannot be undone.')) return;
+                  const r = await fetch(`/api/invoices/${selected.id}/images`, { method: 'DELETE' });
+                  if (!r.ok) { const d = await r.json().catch(() => ({})); alert(d.error ?? 'Could not delete the scanned copies'); return; }
+                  setPageImgs([]);
+                  setPdfId(null);
+                }}
+              >
+                Delete scanned copies
+              </button>
+            )}
 
             <div className={pageImgs.length && showPdf ? 'detail-split' : undefined}>
             {pageImgs.length > 0 && showPdf && (

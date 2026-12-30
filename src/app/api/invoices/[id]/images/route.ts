@@ -3,6 +3,21 @@ import { prisma } from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { canSeeInvoice } from '@/lib/invoice-access';
 
+/**
+ * DELETE /api/invoices/:id/images — deletes the stored scans (pages and PDF) of this invoice.
+ * Only the client's admin (CLIENT_ADMIN). The invoice data itself stays.
+ */
+export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+  if (session.role !== 'CLIENT_ADMIN') return NextResponse.json({ error: 'Only the client admin can delete scanned copies' }, { status: 403 });
+  const invoice = await prisma.invoice.findUnique({ where: { id: params.id }, select: { clientId: true } });
+  if (!invoice) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 });
+  if (invoice.clientId !== session.clientId) return NextResponse.json({ error: 'Not authorized for this client' }, { status: 403 });
+  const result = await prisma.invoicePage.deleteMany({ where: { invoiceId: params.id } });
+  return NextResponse.json({ deleted: result.count });
+}
+
 /** GET /api/invoices/:id/images — list of stored scan pages (ids only, no image data). */
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const session = await getSession();

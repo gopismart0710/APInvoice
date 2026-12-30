@@ -104,7 +104,6 @@ export function buildDraft(inv: InvoiceForDraft, allLines: LineForDraft[]) {
     vendorInvoiceNo: inv.invoiceNumber,
     U_IRN: inv.irn?.trim() || '',
     U_EWBNo: inv.ewayBillNo?.trim() || '',
-    U_ZipCode: inv.shipFromZip?.trim() || '',
     invoiceDate: isoDate(inv.invoiceDate),
     invoiceLevelDiscount: num(inv.invoiceLevelDiscount) ?? 0,
     invoiceTotal: num(inv.totalAmount),

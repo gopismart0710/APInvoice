@@ -1821,11 +1821,7 @@ export default function Home() {
                       {selected.vendor.vendorCode ? ` · ERP code ${selected.vendor.vendorCode}` : ' · not sent to ERP yet'}{' '}
                       <button className="btn btn-sm btn-outline" onClick={() => syncPos(selected.vendorId ?? undefined)}>Sync POs</button>
                     </>
-                  ) : (
-                    <button className="btn btn-sm btn-outline" disabled={markBusy || !selected.vendorId} onClick={() => markLocal(selected.vendorId!)}>
-                      {markBusy ? 'Sending...' : 'Mark as local vendor (no part numbers, match to PO)'}
-                    </button>
-                  )}
+                  ) : null /* "Mark as local vendor" hidden for now (v18.31) */}
                 </div>
               )}
               <div><div className="field-label">Buyer GSTIN Match</div><div className="field-value">{selected.buyerGstinMatched === null ? '—' : selected.buyerGstinMatched ? '✓ Match' : '✗ Mismatch'}</div></div>

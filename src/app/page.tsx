@@ -918,7 +918,7 @@ export default function Home() {
   };
 
   // ---- Local vendors: manual PO matching ----
-  type PoOpt = { poLineId: string; poNumber: string; poDate?: string | null; poLineNo: number; itemDescription: string | null; rate: string; openQty: number };
+  type PoOpt = { poLineId: string; poNumber: string; poDate?: string | null; poLineNo: number; itemDescription: string | null; rate: string; openQty: number; suggested?: boolean };
   const [poOptions, setPoOptions] = useState<Record<string, PoOpt[]>>({});
   const [poPick, setPoPick] = useState<Record<string, string>>({});
   const [poBusy, setPoBusy] = useState<string | null>(null);
@@ -1772,7 +1772,7 @@ export default function Home() {
                         <label key={o.poLineId} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: '1px solid #f2f2f2', cursor: 'pointer', background: chosen === o.poLineId ? '#eef6ff' : undefined }}>
                           <input type="radio" name="po-pick" checked={chosen === o.poLineId} onChange={() => setPoPick({ ...poPick, [lineId]: o.poLineId })} />
                           <span style={{ fontSize: 14 }}>
-                            <strong>PO {o.poNumber}</strong> (dated {o.poDate ?? '—'}) / line {o.poLineNo} · {o.itemDescription ?? ''} · rate {o.rate} · open {o.openQty}
+                            <strong>PO {o.poNumber}</strong> (dated {o.poDate ?? '—'}) / line {o.poLineNo} · {o.itemDescription ?? ''} · rate {o.rate} · open {o.openQty}{o.suggested ? <span style={{ color: '#067647', fontWeight: 600 }}> · suggested (same item)</span> : null}
                           </span>
                         </label>
                       ))}

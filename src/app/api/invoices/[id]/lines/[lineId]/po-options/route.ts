@@ -30,10 +30,18 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string;
     orderBy: [{ purchaseOrder: { poNumber: 'asc' } }, { poLineNo: 'asc' }],
   });
 
-  const options = [];
+  // A PO line of the same item (its description starts with the matched item code, e.g. "181164 · ...")
+  // is suggested and listed first. Among those, lines with enough open qty for this invoice come first.
+  const itemCode = line.matchedInternalCode ?? '';
+  const qtyNeeded = num(line.qty) ?? 0;
+  const options: {
+    poLineId: string; poNumber: string; poDate: string | null; poLineNo: number; itemDescription: string | null;
+    uom: string | null; rate: string; openQty: number; suggested: boolean; fitsQty: boolean;
+  }[] = [];
   for (const pl of lines) {
     const r = await remainingOnPoLine(pl.id, line.id);
     if (!r || r.remaining <= 0) continue;
+    const suggested = !!itemCode && (pl.itemDescription ?? '').split(' ')[0] === itemCode;
     options.push({
       poLineId: pl.id,
       poNumber: pl.purchaseOrder.poNumber,
@@ -43,8 +51,11 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string;
       uom: pl.uom,
       rate: pl.rate,
       openQty: r.remaining,
+      suggested,
+      fitsQty: r.remaining >= qtyNeeded,
     });
   }
+  options.sort((a, b) => Number(b.suggested && b.fitsQty) - Number(a.suggested && a.fitsQty) || Number(b.suggested) - Number(a.suggested));
 
   return NextResponse.json({
     line: { id: line.id, description: line.description, qty: line.qty, rate: line.rate, poLineId: line.poLineId },

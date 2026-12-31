@@ -140,6 +140,7 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
         shipToAddress: merged.shipToAddress,
         irn: merged.irn || null,
         ewayBillNo: merged.ewayBillNo || null,
+        shipFromZip: merged.shipFromZip || null,
         taxableAmount: merged.taxableAmount,
         cgst: merged.cgst,
         sgst: merged.sgst,

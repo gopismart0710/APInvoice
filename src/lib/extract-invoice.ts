@@ -263,6 +263,7 @@ export async function extractForSession(session: SessionPayload, body: any): Pro
       shipToAddress: merged.shipToAddress,
       irn: merged.irn || null,
       ewayBillNo: merged.ewayBillNo || null,
+      shipFromZip: merged.shipFromZip || null,
       taxableAmount: merged.taxableAmount,
       cgst: merged.cgst,
       sgst: merged.sgst,

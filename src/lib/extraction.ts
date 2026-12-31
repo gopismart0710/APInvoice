@@ -39,6 +39,7 @@ export interface ExtractedPage {
   shipToAddress: string;   // delivery address, as printed (often identical to bill-to)
   irn?: string;            // IRN (e-invoice reference number) printed on the invoice header, "" if none
   ewayBillNo?: string;     // e-way bill number printed on the invoice header, "" if none
+  shipFromZip?: string;    // 6-digit pincode of the supplier's address (Supplier.Address), "" if none
   invoiceLevelDiscount: string;  // "" if discount is line-item wise instead
   printedSubTotal: string;       // Sub Total as printed, before tax and discount. "" if not printed
   amountInWords: string;          // amount in words as printed under the totals. "" if not printed
@@ -481,6 +482,12 @@ export function buildCustomPrompt(template: string, vendorHint?: string): string
   return hints ? `${template}\n\n${hints}` : template;
 }
 
+/** The pincode at the end of an address: the last 6-digit number in it ("... COIMBATORE-641016" gives 641016). */
+function pincodeOf(address: string): string {
+  const found = address.match(/\b\d{6}\b/g);
+  return found ? found[found.length - 1] : '';
+}
+
 /**
  * Maps the reply of a client prompt (nested per invoice: Supplier, Buyer, Totals, Lines) to the flat page
  * shape used by the rest of the pipeline. Only the first invoice in the reply is mapped; the count of the
@@ -504,6 +511,7 @@ export function adaptCustomResponse(parsed: unknown): ExtractedPage {
     buyerGstin: str(buy.GSTIN),
     billToAddress: str(buy.Address),
     shipToAddress: str(ship.Address),
+    shipFromZip: pincodeOf(str(sup.Address)),
     invoiceLevelDiscount: str(tot.DocDiscountAmount),
     printedSubTotal: '',
     amountInWords: str(tot.AmountInWords),
@@ -804,6 +812,7 @@ export async function extractMultiPageInvoice(
     shipToAddress: firstNonEmpty('shipToAddress'),
     irn: firstNonEmpty('irn'),
     ewayBillNo: firstNonEmpty('ewayBillNo'),
+    shipFromZip: firstNonEmpty('shipFromZip'),
     invoiceLevelDiscount: fid.discount,
     printedSubTotal: lastNonEmpty('printedSubTotal'),
     printedTotalQty: lastNonEmpty('printedTotalQty'),
